@@ -24,7 +24,11 @@ earbuds' protocol.
   setting.
 - **More settings**: hands the connection to the OpenSCQ30 GUI for the full set of options (EQ,
   touch controls, …) and takes it back when that window closes.
-- **Start with Windows**: on by default, toggle it from the tray menu.
+- **Pause connection**: lets go of the earbuds so the phone app can connect, then Resume.
+- **Clear status**: shows when Bluetooth is off, when a bud is in the closed case, and when the
+  connection is paused.
+- **Start with Windows**: on by default, toggle it from the tray menu. Only one copy runs; starting
+  it again opens the flyout.
 
 ## Requirements
 
@@ -68,8 +72,9 @@ The Connect button sends the Bluetooth audio driver's one-shot reconnect request
 (`KSPROPERTY_ONESHOT_RECONNECT`) to the earbuds' audio endpoint, the same thing the Windows
 Bluetooth settings page does. See `app/README.md` for the notes behind it.
 
-Only one program can hold the earbuds' data connection at a time, so close the OpenSCQ30 GUI or
-CLI before starting the tray app, or use **More settings**, which does the handover for you.
+Only one program can hold the earbuds' data connection at a time (this includes the Soundcore phone
+app). Use **Pause connection** before connecting from your phone, and **More settings** to open the
+OpenSCQ30 GUI, which does the handover for you.
 
 ## Credits
 
