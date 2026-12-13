@@ -1,6 +1,9 @@
 //! Windows-specific services.
+pub mod autostart;
 pub mod bluetooth;
 pub mod reconnect;
+pub mod theme;
+pub mod toast;
 pub mod volume;
 
 /// Initializes COM on this thread. Already-initialized (any apartment) is fine.
