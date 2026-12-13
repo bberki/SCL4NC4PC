@@ -1,0 +1,3 @@
+[submodule "OpenSCQ30"]
+	path = OpenSCQ30
+	url = https://github.com/Oppzippy/OpenSCQ30.git

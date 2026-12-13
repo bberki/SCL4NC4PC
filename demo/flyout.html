@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Liberty 4 NC flyout demo</title>
+<style>
+:root{
+  --panel:#202020;--footer:#1B1B1B;--divider:#383838;--tile:#2D2D2D;--tile-border:#3C3C3C;
+  --accent:#4CC2FF;--on-accent:rgba(0,0,0,.9);--text:#FFFFFF;--text2:#C5C5C5;--track:#9A9A9A;
+  --warn:#FCE100;--crit:#FF99A4;--hover:rgba(255,255,255,.06);--press:rgba(255,255,255,.03);
+  --desk:#0b1a2b;
+}
+.light{
+  --panel:#F3F3F3;--footer:#EBEBEB;--divider:#D6D6D6;--tile:#FBFBFB;--tile-border:#E0E0E0;
+  --accent:#005FB8;--on-accent:#FFFFFF;--text:#1A1A1A;--text2:#5D5D5D;--track:#8A8A8A;
+  --warn:#9D5D00;--crit:#C42B1C;--hover:rgba(0,0,0,.04);--press:rgba(0,0,0,.02);
+  --desk:#cfdceb;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--desk);font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;transition:background .2s}
+.icon{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-style:normal;font-size:16px;line-height:1}
+.demo-bar{position:fixed;top:12px;left:12px;display:flex;gap:8px;flex-wrap:wrap;font-size:12px}
+.demo-bar button{font:inherit;padding:6px 10px;border-radius:4px;border:1px solid #666;background:#333;color:#fff;cursor:pointer}
+.light .demo-bar button{background:#fff;color:#000;border-color:#bbb}
+.flyout{width:360px;margin:0 12px 12px 0;background:var(--panel);border:1px solid var(--tile-border);border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.45);overflow:hidden;color:var(--text);animation:open .15s ease-out}
+@keyframes open{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.flyout{animation:none}.seg button{transition:none!important}}
+.modes{padding:16px}
+.seg{display:flex;height:48px;border:1px solid var(--tile-border);border-radius:4px;overflow:hidden;background:var(--tile)}
+.seg button{flex:1;border:0;border-left:1px solid var(--tile-border);background:transparent;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .1s;font:inherit;padding:0}
+.seg button:first-child{border-left:0}
+.seg button:hover{background:var(--hover)}
+.seg button:active{background:var(--press)}
+.seg button.on{background:var(--accent);color:var(--on-accent);cursor:default}
+.seg button.on + button{border-left-color:var(--accent)}
+.seg button:focus-visible,.ibtn:focus-visible,.slider:focus-visible{outline:2px solid var(--text);outline-offset:-3px}
+.seg .icon{font-size:18px}
+.seg-labels{display:flex;margin-top:6px}
+.seg-labels span{flex:1;text-align:center;font-size:12px;line-height:16px;color:var(--text2)}
+.seg-labels span.on{color:var(--text)}
+.divider{height:1px;background:var(--divider)}
+.sliders{padding:16px;display:flex;flex-direction:column;gap:12px}
+.srow{display:flex;align-items:center;gap:12px;height:32px}
+.srow > .icon{width:24px;text-align:center;font-size:18px}
+.slider{position:relative;flex:1;height:20px;cursor:pointer;touch-action:none;border-radius:4px}
+.slider .track{position:absolute;left:0;right:0;top:8px;height:4px;border-radius:2px;background:var(--track)}
+.slider .fill{position:absolute;left:0;top:8px;height:4px;border-radius:2px;background:var(--accent)}
+.slider .thumb{position:absolute;top:0;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:var(--panel);border:1px solid var(--tile-border);display:flex;align-items:center;justify-content:center}
+.slider .thumb::after{content:"";width:12px;height:12px;border-radius:50%;background:var(--accent);transition:transform .1s}
+.slider:hover .thumb::after{transform:scale(1.15)}
+.slider .tip{position:absolute;bottom:28px;margin-left:-18px;width:36px;text-align:center;font-size:12px;background:var(--tile);border:1px solid var(--tile-border);border-radius:4px;padding:2px 0;display:none}
+.slider.drag .tip{display:block}
+.srow .val{font-size:12px;color:var(--text2);width:28px;text-align:right}
+.footer{height:48px;background:var(--footer);display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 16px;font-size:12px}
+.batts{display:flex;align-items:center;gap:14px}
+.b{display:flex;align-items:center;gap:5px}
+.b .icon{font-size:16px}
+.b .name{color:var(--text2)}
+.b.warn .icon{color:var(--warn)} .b.crit .icon{color:var(--crit)}
+.ibtn{width:36px;height:36px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.ibtn:hover{background:var(--hover)}
+.cbtn{height:28px;padding:0 12px;border:0;border-radius:4px;background:var(--accent);color:var(--on-accent);font:inherit;font-size:12px;cursor:pointer;margin-left:4px}
+.cbtn:hover{filter:brightness(1.08)}
+.cbtn:active{filter:brightness(.95)}
+.cbtn:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.cbtn[disabled]{background:var(--tile);color:var(--text2);cursor:default;filter:none}
+.err{color:var(--crit)}
+.disc .modes,.disc .sliders{opacity:.4;pointer-events:none}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="demo-bar" aria-label="Demo controls">
+  <button id="tTheme">Toggle light / dark</button>
+  <button id="tConn">Toggle connected</button>
+  <button id="tBatt">Cycle battery</button>
+  <button id="tCharge">Toggle charging</button>
+  <button id="tFail">Fail next connect</button>
+</div>
+
+<div class="flyout" id="fly" role="dialog" aria-label="Liberty 4 NC">
+  <div class="modes">
+    <div class="seg" role="radiogroup" aria-label="Listening mode" id="seg">
+      <button role="radio" data-mode="anc" aria-label="Noise cancelling"><i class="icon">&#xE7F6;</i></button>
+      <button role="radio" data-mode="normal" aria-label="Normal"><i class="icon">&#xE8D6;</i></button>
+      <button role="radio" data-mode="transparency" aria-label="Transparency"><i class="icon">&#xF270;</i></button>
+    </div>
+    <div class="seg-labels" id="segLabels"><span data-mode="anc">Noise cancelling</span><span data-mode="normal">Normal</span><span data-mode="transparency">Transparency</span></div>
+  </div>
+  <div class="divider"></div>
+  <div class="sliders">
+    <div class="srow">
+      <i class="icon" id="volIcon" title="Volume"></i>
+      <div class="slider" id="volSlider" role="slider" tabindex="0" aria-label="Volume"><div class="track"></div><div class="fill"></div><div class="thumb"></div><div class="tip"></div></div>
+      <span class="val" id="volVal"></span>
+    </div>
+  </div>
+  <div class="footer">
+    <div class="batts" id="batts" aria-live="polite"></div>
+    <button class="ibtn" aria-label="Settings"><i class="icon">&#xE713;</i></button>
+  </div>
+</div>
+
+<script>
+const S={connecting:false,error:false,connected:true,mode:'anc',vol:45,batt:{L:80,R:80,C:60},charging:false};
+const battSets=[{L:80,R:80,C:60},{L:40,R:60,C:null},{L:20,R:20,C:100},{L:0,R:20,C:40}];let bi=0;
+const $=id=>document.getElementById(id);
+function battGlyph(p,ch){ if(p==null) return '&#xE996;'; const n=Math.round(p/10); const cp=n===10?(ch?0xE83E:0xE83F):(ch?0xE85A:0xE850)+n; return '&#x'+cp.toString(16)+';'; }
+function volGlyph(v){return v===0?'&#xE74F;':v<34?'&#xE993;':v<67?'&#xE994;':'&#xE995;'}
+function batt(name,p,ch){
+  const cls=p!=null&&p<=0?' crit':p!=null&&p<=20?' warn':'';
+  return `<span class="b${cls}" aria-label="${name} ${p==null?'unavailable':p+' percent'}"><span class="name">${name}</span><i class="icon">${battGlyph(p,ch)}</i>${p==null?'—':p+'%'}</span>`;
+}
+function setSlider(el,pct,tip){el.querySelector('.fill').style.width=pct+'%';el.querySelector('.thumb').style.left=pct+'%';const t=el.querySelector('.tip');t.style.left=pct+'%';t.textContent=tip}
+function render(){
+  $('fly').classList.toggle('disc',!S.connected);
+  document.querySelectorAll('#seg button').forEach(b=>{const on=S.connected&&b.dataset.mode===S.mode;b.classList.toggle('on',on);b.setAttribute('aria-checked',on);b.tabIndex=b.dataset.mode===S.mode?0:-1});
+  document.querySelectorAll('#segLabels span').forEach(s=>s.classList.toggle('on',S.connected&&s.dataset.mode===S.mode));
+  setSlider($('volSlider'),S.vol,S.vol);$('volSlider').setAttribute('aria-valuenow',S.vol);$('volVal').textContent=S.vol;$('volIcon').innerHTML=volGlyph(S.vol);
+  $('batts').innerHTML=S.connected?batt('L',S.batt.L,S.charging)+batt('R',S.batt.R,S.charging)+batt('Case',S.batt.C,false):(S.connecting?'<span class="b"><i class="icon">&#xE702;</i>Connecting…</span>':`<span class="b${S.error?' err':''}"><i class="icon">&#xE702;</i>${S.error?"Couldn't connect":'Not connected'}</span><button class="cbtn" id="connect">${S.error?'Try again':'Connect'}</button>`);
+  const cb=$('connect'); if(cb) cb.onclick=connect;
+}
+const order=['anc','normal','transparency'];
+document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;render()});
+$('seg').onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;S.mode=order[(order.indexOf(S.mode)+d+3)%3];render();$('seg').querySelector('.on').focus()};
+function wire(el,get,set,min,max,step){
+  const from=x=>{const r=el.getBoundingClientRect();set(Math.min(max,Math.max(min,Math.round(((x-r.left)/r.width*(max-min)+min)/step)*step)));render()};
+  el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);el.classList.add('drag');from(e.clientX)};
+  el.onpointermove=e=>{if(el.classList.contains('drag'))from(e.clientX)};
+  el.onpointerup=()=>el.classList.remove('drag');
+  el.onkeydown=e=>{if(['ArrowRight','ArrowUp'].includes(e.key))set(Math.min(max,get()+step));else if(['ArrowLeft','ArrowDown'].includes(e.key))set(Math.max(min,get()-step));else return;e.preventDefault();render()};
+}
+wire($('volSlider'),()=>S.vol,v=>S.vol=v,0,100,1);
+$('tTheme').onclick=()=>document.body.classList.toggle('light');
+function connect(){S.connecting=true;S.error=false;render();setTimeout(()=>{S.connecting=false;if(failNext){S.error=true;failNext=false}else S.connected=true;render()},1500)}
+let failNext=false;
+$('tFail').onclick=()=>{failNext=true};
+$('tConn').onclick=()=>{S.connected=!S.connected;S.error=false;render()};
+$('tBatt').onclick=()=>{bi=(bi+1)%battSets.length;S.batt=battSets[bi];render()};
+$('tCharge').onclick=()=>{S.charging=!S.charging;render()};
+if(matchMedia('(prefers-color-scheme: light)').matches)document.body.classList.add('light');
+render();
+</script>
+</body>
+</html>

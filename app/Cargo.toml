@@ -1,0 +1,24 @@
+[package]
+name = "liberty4nc-tray"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Standalone workspace: keeps this crate out of any parent workspace.
+[workspace]
+
+[[bin]]
+name = "liberty4nc-tray"
+path = "src/main.rs"
+
+[dependencies]
+openscq30-lib = { path = "../OpenSCQ30/lib" }
+slint = "1.19"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+macaddr = "1"
+dirs = "7"
+anyhow = "1"
+
+[build-dependencies]
+slint-build = "1.19"
