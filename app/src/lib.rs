@@ -3,3 +3,4 @@ pub mod battery;
 pub mod low_battery;
 pub mod mode;
 pub mod device;
+pub mod win;
