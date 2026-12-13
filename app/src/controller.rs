@@ -160,9 +160,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
                     Some(l) => device::set_mode(&l.dev, m).await.map_err(|e| eprintln!("set mode: {e}")).is_ok(),
                     None => false,
                 };
-                if !ok {
-                    emit(Event::ModeFailed(n));
-                }
+                emit(if ok { Event::ModeDone(n) } else { Event::ModeFailed(n) });
             }
             Wake::Cmd(Some(Command::Release)) => {
                 paused = true;

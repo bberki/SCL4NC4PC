@@ -32,6 +32,8 @@ pub enum Event {
     Changed(Snapshot),
     ModeClicked(u64, ListeningMode),
     ModeFailed(u64),
+    /// The earbuds accepted request `n`.
+    ModeDone(u64),
 }
 
 pub fn reduce(s: &UiState, e: &Event) -> UiState {
@@ -51,6 +53,10 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
             }
         }
         Event::ModeClicked(n, m) => UiState { shown_mode: Some(*m), pending_mode: Some((*n, *m)), ..s.clone() },
+        Event::ModeDone(n) => match s.pending_mode {
+            Some((p, _)) if p == *n => UiState { pending_mode: None, ..s.clone() },
+            _ => s.clone(),
+        },
         Event::ModeFailed(n) => match s.pending_mode {
             Some((p, _)) if p == *n => {
                 let device = match &s.conn {
@@ -143,6 +149,25 @@ mod tests {
         // Once the device reports the clicked mode, the click is settled.
         let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::Normal)));
         assert_eq!(s.pending_mode, None);
+    }
+
+    #[test]
+    fn confirmed_click_does_not_mask_later_device_change() {
+        // Clicking the already-selected mode changes nothing, so the device sends no change.
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::NoiseCanceling));
+        let s = reduce(&s, &Event::ModeDone(1));
+        let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::Transparency)));
+        assert_eq!(s.shown_mode, Some(ListeningMode::Transparency));
+    }
+
+    #[test]
+    fn stale_mode_done_keeps_newer_click() {
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
+        let s = reduce(&s, &Event::ModeClicked(2, ListeningMode::Transparency));
+        let s = reduce(&s, &Event::ModeDone(1));
+        assert_eq!(s.pending_mode, Some((2, ListeningMode::Transparency)));
     }
 
     #[test]
