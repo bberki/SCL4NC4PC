@@ -30,6 +30,16 @@ earbuds' protocol.
 - **Start with Windows**: on by default, toggle it from the tray menu. Only one copy runs; starting
   it again opens the flyout.
 
+## Screenshots
+
+| Light theme | One bud in the closed case |
+| :---: | :---: |
+| <img src="docs/images/flyout-light.png" alt="Flyout in the light theme" width="360"> | <img src="docs/images/state-in-case.png" alt="Left bud shown as disconnected" width="360"> |
+| **Not connected** | **Bluetooth is off** |
+| <img src="docs/images/state-not-connected.png" alt="Not connected with a Connect button" width="360"> | <img src="docs/images/state-bluetooth-off.png" alt="Bluetooth is off" width="360"> |
+| **Connection paused** | |
+| <img src="docs/images/state-paused.png" alt="Connection paused with a Resume button" width="360"> | |
+
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
@@ -52,7 +62,7 @@ cargo build --manifest-path app/Cargo.toml --release
 ```
 
 The exe is at `app\target\release\liberty4nc-tray.exe`. Run it with `--demo` to see the flyout with
-sample data and no earbuds.
+sample data and no earbuds (`--light`, `--state <n>` and `--in-case` pick what it shows).
 
 ```powershell
 cargo test --manifest-path app/Cargo.toml

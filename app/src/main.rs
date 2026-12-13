@@ -391,6 +391,18 @@ fn run_demo() -> anyhow::Result<()> {
         }
     });
     flyout.show();
+    // For screenshots: --light, --state N (Flyout state code), --in-case (left bud in the case).
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--light") {
+        ui.set_dark(false);
+        ui.set_accent(slint::Color::from_rgb_u8(0x00, 0x5F, 0xB8));
+    }
+    if let Some(n) = args.iter().position(|a| a == "--state").and_then(|i| args.get(i + 1)) {
+        ui.set_state(n.parse().unwrap_or(0));
+    }
+    if args.iter().any(|a| a == "--in-case") {
+        ui.set_left_pct(-1);
+    }
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
