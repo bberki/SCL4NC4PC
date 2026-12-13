@@ -2,6 +2,7 @@
 pub mod autostart;
 pub mod bluetooth;
 pub mod reconnect;
+pub mod single_instance;
 pub mod theme;
 pub mod toast;
 pub mod volume;

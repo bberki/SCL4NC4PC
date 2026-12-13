@@ -13,10 +13,12 @@ use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
 use liberty4nc_tray::mode::ListeningMode;
 use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
 use liberty4nc_tray::tray::{Tray, TrayEvent};
+use liberty4nc_tray::win::single_instance::{self, Acquired};
 use liberty4nc_tray::win::{autostart, toast, volume};
 use slint::ComponentHandle;
 
 const AUTOSTART_NAME: &str = "Liberty4NCTray";
+const INSTANCE_NAME: &str = "SCL4NC4PC.Liberty4NCTray";
 const VOLUME_POLL: Duration = Duration::from_millis(500);
 
 fn select_backend() -> anyhow::Result<()> {
@@ -219,6 +221,20 @@ impl App {
 }
 
 fn run() -> anyhow::Result<()> {
+    // One copy only: a second start opens the running copy's flyout and exits.
+    let instance = match single_instance::acquire(INSTANCE_NAME) {
+        Ok(Acquired::First(i)) => Some(i),
+        Ok(Acquired::Running) => {
+            if let Err(e) = single_instance::wake_running(INSTANCE_NAME) {
+                eprintln!("wake running copy: {e}");
+            }
+            return Ok(());
+        }
+        Err(e) => {
+            eprintln!("single instance: {e}");
+            None
+        }
+    };
     select_backend()?;
     if let Err(e) = toast::ensure_registration() {
         eprintln!("toast registration: {e}");
@@ -267,6 +283,15 @@ fn run() -> anyhow::Result<()> {
         gui,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+    if let Some(i) = &instance {
+        i.on_wake(|| {
+            post(|app| {
+                if !app.flyout.is_visible() {
+                    app.toggle_flyout();
+                }
+            })
+        });
+    }
 
     let weak = Rc::downgrade(&app);
     ui.on_mode_selected(move |i| {
