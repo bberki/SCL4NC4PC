@@ -1,0 +1,156 @@
+//! What the flyout shows, as a pure function of the events seen so far.
+
+pub use crate::device::Snapshot;
+pub use crate::mode::ListeningMode;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Conn {
+    NotPaired,
+    #[default]
+    Disconnected,
+    Connecting,
+    Failed,
+    Connected(Snapshot),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UiState {
+    pub conn: Conn,
+    /// The mode the selector shows: the latest click while one is pending, else the device's.
+    pub shown_mode: Option<ListeningMode>,
+    /// The latest click not yet confirmed by the device, with its request number.
+    pub pending_mode: Option<(u64, ListeningMode)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    NoPairedDevice,
+    Disconnected,
+    ConnectStarted,
+    ConnectFailed,
+    Connected(Snapshot),
+    Changed(Snapshot),
+    ModeClicked(u64, ListeningMode),
+    ModeFailed(u64),
+}
+
+pub fn reduce(s: &UiState, e: &Event) -> UiState {
+    let offline = |conn| UiState { conn, shown_mode: None, pending_mode: None };
+    match e {
+        Event::NoPairedDevice => offline(Conn::NotPaired),
+        Event::Disconnected => offline(Conn::Disconnected),
+        Event::ConnectStarted => offline(Conn::Connecting),
+        Event::ConnectFailed => offline(Conn::Failed),
+        Event::Connected(snap) => UiState { conn: Conn::Connected(*snap), shown_mode: snap.mode, pending_mode: None },
+        Event::Changed(snap) => {
+            let pending = s.pending_mode.filter(|&(_, m)| snap.mode != Some(m));
+            UiState {
+                conn: Conn::Connected(*snap),
+                shown_mode: pending.map(|(_, m)| m).or(snap.mode),
+                pending_mode: pending,
+            }
+        }
+        Event::ModeClicked(n, m) => UiState { shown_mode: Some(*m), pending_mode: Some((*n, *m)), ..s.clone() },
+        Event::ModeFailed(n) => match s.pending_mode {
+            Some((p, _)) if p == *n => {
+                let device = match &s.conn {
+                    Conn::Connected(snap) => snap.mode,
+                    _ => None,
+                };
+                UiState { shown_mode: device, pending_mode: None, ..s.clone() }
+            }
+            _ => s.clone(),
+        },
+    }
+}
+
+/// The `state` codes of the Slint `Flyout`.
+pub fn flyout_state(c: &Conn) -> i32 {
+    match c {
+        Conn::Connected(_) => 0,
+        Conn::Disconnected => 1,
+        Conn::Connecting => 2,
+        Conn::Failed => 3,
+        Conn::NotPaired => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap_with(m: ListeningMode) -> Snapshot {
+        Snapshot { mode: Some(m), ..Snapshot::default() }
+    }
+
+    fn connected(m: ListeningMode) -> UiState {
+        reduce(&UiState::default(), &Event::Connected(snap_with(m)))
+    }
+
+    #[test]
+    fn no_paired_device_state() {
+        let s = reduce(&UiState::default(), &Event::NoPairedDevice);
+        assert_eq!(s.conn, Conn::NotPaired);
+        assert_eq!(flyout_state(&s.conn), 4);
+    }
+
+    #[test]
+    fn connect_error_maps_to_error_state() {
+        let s = reduce(&UiState::default(), &Event::ConnectStarted);
+        assert_eq!(flyout_state(&s.conn), 2);
+        let s = reduce(&s, &Event::ConnectFailed);
+        assert_eq!(flyout_state(&s.conn), 3);
+    }
+
+    #[test]
+    fn mode_click_is_optimistic() {
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
+        assert_eq!(s.shown_mode, Some(ListeningMode::Normal));
+    }
+
+    #[test]
+    fn mode_failure_reverts() {
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
+        let s = reduce(&s, &Event::ModeFailed(1));
+        assert_eq!(s.shown_mode, Some(ListeningMode::NoiseCanceling));
+    }
+
+    #[test]
+    fn stale_mode_failure_does_not_revert() {
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
+        let s = reduce(&s, &Event::ModeClicked(2, ListeningMode::Transparency));
+        let s = reduce(&s, &Event::ModeFailed(1));
+        assert_eq!(s.shown_mode, Some(ListeningMode::Transparency));
+    }
+
+    #[test]
+    fn device_change_updates_mode_when_idle() {
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::Transparency)));
+        assert_eq!(s.shown_mode, Some(ListeningMode::Transparency));
+    }
+
+    #[test]
+    fn device_change_keeps_pending_click() {
+        // The device may echo its old mode before it applies the click.
+        let s = connected(ListeningMode::NoiseCanceling);
+        let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
+        let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::NoiseCanceling)));
+        assert_eq!(s.shown_mode, Some(ListeningMode::Normal));
+        // Once the device reports the clicked mode, the click is settled.
+        let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::Normal)));
+        assert_eq!(s.pending_mode, None);
+    }
+
+    #[test]
+    fn disconnect_clears_mode() {
+        let s = connected(ListeningMode::Normal);
+        let s = reduce(&s, &Event::Disconnected);
+        assert_eq!(flyout_state(&s.conn), 1);
+        assert_eq!(s.shown_mode, None);
+        assert_eq!(s.pending_mode, None);
+    }
+}

@@ -1,22 +1,293 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use liberty4nc_tray::Flyout;
+use liberty4nc_tray::battery::{Batteries, tooltip};
+use liberty4nc_tray::controller::{Command, Controller};
 use liberty4nc_tray::flyout_window::FlyoutWindow;
+use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
+use liberty4nc_tray::mode::ListeningMode;
+use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
 use liberty4nc_tray::tray::{Tray, TrayEvent};
+use liberty4nc_tray::win::{autostart, toast, volume};
 use slint::ComponentHandle;
+
+const AUTOSTART_NAME: &str = "Liberty4NCTray";
+const VOLUME_POLL: Duration = Duration::from_millis(500);
 
 fn select_backend() -> anyhow::Result<()> {
     use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
     slint::BackendSelector::new()
         .backend_name("winit".into())
-        .with_winit_window_attributes_hook(|a| a.with_skip_taskbar(true))
+        // No drag and drop: it would put the UI thread in an OLE apartment that the
+        // audio-endpoint COM calls then could not join.
+        .with_winit_window_attributes_hook(|a| a.with_skip_taskbar(true).with_drag_and_drop(false))
         .select()?;
     Ok(())
 }
 
+/// The OpenSCQ30 GUI, for "More settings": in `bin\` next to our exe, or next to our exe.
+fn openscq30_gui() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    [dir.join("bin").join("openscq30-gui.exe"), dir.join("openscq30-gui.exe")]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+struct App {
+    ui: Flyout,
+    flyout: FlyoutWindow,
+    tray: Tray,
+    controller: Controller,
+    state: RefCell<UiState>,
+    notifier: RefCell<LowBatteryNotifier>,
+    endpoint: RefCell<Option<volume::EndpointVolume>>,
+    volume_timer: slint::Timer,
+    mode_seq: Cell<u64>,
+    gui: Option<PathBuf>,
+}
+
+thread_local! {
+    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the app on the UI thread. Safe to call from any thread.
+fn post(f: impl FnOnce(&Rc<App>) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = APP.with(|a| a.borrow().clone()) {
+            f(&app);
+        }
+    });
+}
+
+fn pct(p: Option<u8>) -> i32 {
+    p.map_or(-1, i32::from)
+}
+
+impl App {
+    fn apply(&self, e: &Event) {
+        if cfg!(debug_assertions) {
+            eprintln!("event: {e:?}");
+        }
+        let s = reduce(&self.state.borrow(), e);
+        self.ui.set_state(flyout_state(&s.conn));
+        if let Some(m) = s.shown_mode {
+            self.ui.set_mode_index(m.index());
+        }
+        match &s.conn {
+            Conn::Connected(snap) => self.show_batteries(&snap.batteries),
+            _ => {
+                self.tray.set_tooltip(&tooltip(None));
+                self.tray.set_connected(false);
+            }
+        }
+        *self.state.borrow_mut() = s;
+        self.refresh_volume();
+    }
+
+    fn show_batteries(&self, b: &Batteries) {
+        self.ui.set_left_pct(pct(b.left));
+        self.ui.set_right_pct(pct(b.right));
+        self.ui.set_case_pct(pct(b.case));
+        self.ui.set_left_charging(b.left_charging);
+        self.ui.set_right_charging(b.right_charging);
+        self.tray.set_tooltip(&tooltip(Some(b)));
+        self.tray.set_connected(true);
+        let mut n = self.notifier.borrow_mut();
+        for (side, level, charging) in
+            [(Side::Left, b.left, b.left_charging), (Side::Right, b.right, b.right_charging)]
+        {
+            if let Some(alert) = n.update(side, level, charging) {
+                let (title, body) = alert.text();
+                if let Err(e) = toast::show(&title, &body) {
+                    eprintln!("toast: {e}");
+                }
+            }
+        }
+    }
+
+    fn connected(&self) -> bool {
+        matches!(self.state.borrow().conn, Conn::Connected(_))
+    }
+
+    /// Finds the Liberty audio endpoint again and shows its volume. Only while the flyout is open.
+    fn refresh_volume(&self) {
+        if !self.flyout.is_visible() {
+            return;
+        }
+        let ep = if self.connected() {
+            volume::find_liberty_endpoint().unwrap_or_else(|e| {
+                eprintln!("volume endpoint: {e}");
+                None
+            })
+        } else {
+            None
+        };
+        self.ui.set_volume_available(ep.is_some());
+        if let Some(v) = ep.as_ref().and_then(|ep| ep.get().ok()) {
+            self.ui.set_volume(i32::from(v));
+        }
+        *self.endpoint.borrow_mut() = ep;
+    }
+
+    fn poll_volume(&self) {
+        if !self.flyout.is_visible() {
+            self.volume_timer.stop();
+            return;
+        }
+        let ep = self.endpoint.borrow();
+        if let Some(v) = ep.as_ref().and_then(|ep| ep.get().ok()) {
+            self.ui.set_volume(i32::from(v));
+        }
+    }
+
+    fn toggle_flyout(self: &Rc<Self>) {
+        self.flyout.toggle();
+        if self.flyout.is_visible() {
+            self.refresh_volume();
+            let weak = Rc::downgrade(self);
+            self.volume_timer.start(slint::TimerMode::Repeated, VOLUME_POLL, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.poll_volume();
+                }
+            });
+        }
+    }
+
+    fn on_tray(self: &Rc<Self>, e: TrayEvent) {
+        match e {
+            TrayEvent::Toggle => self.toggle_flyout(),
+            TrayEvent::MoreSettings => self.open_more_settings(),
+            TrayEvent::ToggleAutostart => {
+                let on = !autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false);
+                let result = std::env::current_exe()
+                    .map_err(anyhow::Error::from)
+                    .and_then(|exe| autostart::set_enabled(AUTOSTART_NAME, &exe, on));
+                if let Err(e) = result {
+                    eprintln!("autostart: {e}");
+                }
+                self.tray.set_autostart_checked(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false));
+            }
+            TrayEvent::Quit => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+    }
+
+    /// Hands the earbuds to the OpenSCQ30 GUI and takes them back when it closes.
+    fn open_more_settings(&self) {
+        let Some(gui) = self.gui.clone() else { return };
+        self.flyout.hide();
+        self.controller.send(Command::Release);
+        let controller = self.controller.clone();
+        std::thread::spawn(move || {
+            // Give the controller a moment to let go before the GUI tries to connect.
+            std::thread::sleep(Duration::from_millis(500));
+            match std::process::Command::new(&gui).spawn() {
+                Ok(mut child) => {
+                    let _ = child.wait();
+                }
+                Err(e) => eprintln!("launch {}: {e}", gui.display()),
+            }
+            controller.send(Command::Reacquire);
+        });
+    }
+
+    fn select_mode(&self, index: i32) {
+        let Some(m) = ListeningMode::from_index(index) else { return };
+        let n = self.mode_seq.get() + 1;
+        self.mode_seq.set(n);
+        self.apply(&Event::ModeClicked(n, m));
+        self.controller.send(Command::SetMode(n, m));
+    }
+}
+
+fn run() -> anyhow::Result<()> {
+    select_backend()?;
+    if let Err(e) = toast::ensure_registration() {
+        eprintln!("toast registration: {e}");
+    }
+    // Release builds only: a dev build must not register target\debug to start with Windows.
+    if !cfg!(debug_assertions) {
+        let exe = std::env::current_exe()?;
+        let result = autostart::apply_default_once(AUTOSTART_NAME, &exe).and_then(|_| {
+            // Keep the Run value pointing at this exe if the app was moved.
+            if autostart::is_enabled(AUTOSTART_NAME)? {
+                autostart::set_enabled(AUTOSTART_NAME, &exe, true)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            eprintln!("autostart: {e}");
+        }
+    }
+
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let ui = Flyout::new()?;
+    ui.set_state(1);
+    let flyout = FlyoutWindow::new(ui.clone_strong());
+    let gui = openscq30_gui();
+    let tray = Tray::new(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false), gui.is_some(), |e| {
+        post(move |app| app.on_tray(e));
+    })?;
+    let controller = Controller::start(rt.handle(), |e| post(move |app| app.apply(&e)));
+
+    let app = Rc::new(App {
+        ui: ui.clone_strong(),
+        flyout,
+        tray,
+        controller,
+        state: RefCell::default(),
+        notifier: RefCell::default(),
+        endpoint: RefCell::default(),
+        volume_timer: slint::Timer::default(),
+        mode_seq: Cell::new(0),
+        gui,
+    });
+    APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+
+    let weak = Rc::downgrade(&app);
+    ui.on_mode_selected(move |i| {
+        if let Some(app) = weak.upgrade() {
+            app.select_mode(i);
+        }
+    });
+    let weak = Rc::downgrade(&app);
+    ui.on_volume_changed(move |v| {
+        if let Some(app) = weak.upgrade()
+            && let Some(ep) = app.endpoint.borrow().as_ref()
+            && let Err(e) = ep.set(v.clamp(0, 100) as u8)
+        {
+            eprintln!("set volume: {e}");
+        }
+    });
+    let weak = Rc::downgrade(&app);
+    ui.on_connect_clicked(move || {
+        if let Some(app) = weak.upgrade() {
+            app.controller.send(Command::Connect);
+        }
+    });
+    let weak = Rc::downgrade(&app);
+    ui.on_settings_clicked(move || {
+        if let Some(app) = weak.upgrade()
+            && let Some(h) = app.flyout.hwnd()
+        {
+            app.tray.show_menu_for_hwnd(h);
+        }
+    });
+
+    slint::run_event_loop_until_quit()?;
+    APP.with(|a| a.borrow_mut().take());
+    drop(rt);
+    Ok(())
+}
+
 /// `--demo`: fake device state, for checking the look against demo/flyout.html.
+/// Tray menu: More settings cycles the connection state, Start with Windows swaps battery looks.
 fn run_demo() -> anyhow::Result<()> {
     select_backend()?;
     let ui = Flyout::new()?;
@@ -25,6 +296,12 @@ fn run_demo() -> anyhow::Result<()> {
     ui.set_case_pct(60);
     ui.set_volume(45);
     let flyout = FlyoutWindow::new(ui.clone_strong());
+    let tray = Rc::new(Tray::new(false, true, |e| {
+        let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
+    })?);
+    tray.set_connected(true);
+    tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
+    DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
     let weak = ui.as_weak();
     ui.on_connect_clicked(move || {
@@ -33,43 +310,30 @@ fn run_demo() -> anyhow::Result<()> {
         let weak = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(1500), move || weak.unwrap().set_state(0));
     });
-
-    let tray = std::rc::Rc::new(Tray::new(false, true, |e| {
-        let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
-    })?);
-    tray.set_connected(true);
-    tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
-    DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
-
     let (f, t) = (flyout.clone(), tray.clone());
     ui.on_settings_clicked(move || {
         if let Some(h) = f.hwnd() {
             t.show_menu_for_hwnd(h);
         }
     });
-    // Demo keys on the flyout: none; state cycling comes from the tray menu's "More settings".
     flyout.show();
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
 
 thread_local! {
-    static DEMO: std::cell::RefCell<Option<(FlyoutWindow, std::rc::Rc<Tray>)>> = const { std::cell::RefCell::new(None) };
+    static DEMO: RefCell<Option<(FlyoutWindow, Rc<Tray>)>> = const { RefCell::new(None) };
 }
 
 fn on_demo_tray(e: TrayEvent) {
     DEMO.with(|d| {
         let d = d.borrow();
         let Some((flyout, _tray)) = d.as_ref() else { return };
+        let ui = flyout.ui();
         match e {
             TrayEvent::Toggle => flyout.toggle(),
-            // Cycle connection states so every footer can be inspected.
-            TrayEvent::MoreSettings => {
-                let ui = flyout.ui();
-                ui.set_state((ui.get_state() + 1) % 5);
-            }
+            TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 5),
             TrayEvent::ToggleAutostart => {
-                let ui = flyout.ui();
                 ui.set_left_charging(!ui.get_left_charging());
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });
                 ui.set_case_pct(if ui.get_case_pct() == 60 { -1 } else { 60 });
@@ -85,5 +349,5 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == "--demo") {
         return run_demo();
     }
-    run_demo()
+    run()
 }
