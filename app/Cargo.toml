@@ -29,6 +29,7 @@ windows = { version = "0.62", features = [
     "Foundation",
     "Foundation_Collections",
     "Devices_Bluetooth",
+    "Devices_Radios",
     "Devices_Enumeration",
     "UI",
     "UI_ViewManagement",

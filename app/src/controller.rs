@@ -88,6 +88,7 @@ async fn device_event(live: &mut Option<Live>) -> DevEvent {
 enum Wake {
     Cmd(Option<Command>),
     Bt(bool),
+    Radio(bool),
     Dev(DevEvent),
 }
 
@@ -105,21 +106,49 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
         }
     };
 
+    // Kept so a dead radio watcher reads as "on" and never blocks connecting.
+    let (_radio_fallback_tx, radio_fallback) = watch::channel(true);
+    let mut radio = match blocking(bluetooth::watch_radio).await {
+        Ok(Ok(rx)) => rx,
+        _ => radio_fallback.clone(),
+    };
+
     let mut paused = false;
-    let mut told_unpaired = false;
+    // The last offline state shown while looking for the paired earbuds.
+    let mut told: Option<bool> = None;
     let mac = loop {
+        // With the radio off Windows can't list paired devices, so don't claim they're unpaired.
+        let radio_on = *radio.borrow_and_update();
+        if !radio_on {
+            if told != Some(false) {
+                emit(Event::BluetoothOff);
+                told = Some(false);
+            }
+            tokio::select! {
+                r = radio.changed() => if r.is_err() { radio = radio_fallback.clone(); },
+                c = rx.recv() => match c {
+                    None => return,
+                    Some(Command::SetMode(n, _)) => emit(Event::ModeFailed(n)),
+                    Some(Command::Release) => paused = true,
+                    Some(Command::Reacquire) => paused = false,
+                    Some(Command::Connect) => {}
+                }
+            }
+            continue;
+        }
         match blocking(bluetooth::find_paired_liberty).await {
             Ok(Ok(Some(e))) => break e.mac,
             Ok(Err(e)) => eprintln!("find paired: {e}"),
             Err(e) => eprintln!("find paired: {e}"),
             Ok(Ok(None)) => {}
         }
-        if !told_unpaired {
+        if told != Some(true) {
             emit(Event::NoPairedDevice);
-            told_unpaired = true;
+            told = Some(true);
         }
         tokio::select! {
             _ = tokio::time::sleep(PAIRED_POLL) => {}
+            r = radio.changed() => if r.is_err() { radio = radio_fallback.clone(); },
             c = rx.recv() => match c {
                 None => return,
                 Some(Command::SetMode(n, _)) => emit(Event::ModeFailed(n)),
@@ -140,23 +169,36 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
         _ => bt_fallback.clone(),
     };
 
+    // What the footer shows while we hold no connection.
+    let offline = |radio_on: bool| {
+        if radio_on {
+            Event::Disconnected
+        } else {
+            Event::BluetoothOff
+        }
+    };
+
     let mut live: Option<Live> = None;
-    if *bt.borrow_and_update() && !paused {
+    let radio_on = *radio.borrow_and_update();
+    if radio_on && *bt.borrow_and_update() && !paused {
         live = connect(&session, mac, &mut bt, false, &emit).await;
     } else {
-        emit(Event::Disconnected);
+        emit(offline(radio_on));
     }
 
     loop {
         let wake = tokio::select! {
             c = rx.recv() => Wake::Cmd(c),
             r = bt.changed() => Wake::Bt(r.is_ok()),
+            r = radio.changed() => Wake::Radio(r.is_ok()),
             d = device_event(&mut live) => Wake::Dev(d),
         };
         match wake {
             Wake::Cmd(None) => return,
             Wake::Cmd(Some(Command::Connect)) => {
-                if live.is_none() {
+                if !*radio.borrow() {
+                    emit(Event::BluetoothOff);
+                } else if live.is_none() {
                     live = connect(&session, mac, &mut bt, true, &emit).await;
                 }
             }
@@ -177,7 +219,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             Wake::Cmd(Some(Command::Release)) => {
                 paused = true;
                 live = None;
-                emit(Event::Disconnected);
+                emit(offline(*radio.borrow()));
             }
             Wake::Cmd(Some(Command::Reacquire)) => {
                 paused = false;
@@ -190,12 +232,25 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             }
             Wake::Bt(true) => {
                 let on = *bt.borrow_and_update();
+                if !on {
+                    // Windows lost the earbuds: let go at once instead of waiting for the
+                    // library to notice its data channel is dead.
+                    live = None;
+                    emit(offline(*radio.borrow()));
+                } else if live.is_none() && !paused {
+                    live = connect(&session, mac, &mut bt, false, &emit).await;
+                }
+            }
+            Wake::Radio(false) => {
+                radio = radio_fallback.clone();
+            }
+            Wake::Radio(true) => {
+                let on = *radio.borrow_and_update();
+                if !on {
+                    live = None;
+                }
                 if live.is_none() {
-                    if on && !paused {
-                        live = connect(&session, mac, &mut bt, false, &emit).await;
-                    } else if !on {
-                        emit(Event::Disconnected);
-                    }
+                    emit(offline(on));
                 }
             }
             Wake::Dev(DevEvent::Changed) => {
@@ -205,7 +260,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             }
             Wake::Dev(DevEvent::Lost) => {
                 live = None;
-                emit(Event::Disconnected);
+                emit(offline(*radio.borrow()));
             }
         }
     }

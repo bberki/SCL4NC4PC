@@ -224,7 +224,7 @@ export component Flyout inherits Window {
     in property <bool> dark: true;
     in property <color> accent: dark ? #4CC2FF : #005FB8;
     in property <bool> reduce-motion: false;
-    // 0 connected, 1 not connected, 2 connecting, 3 couldn't connect, 4 not paired
+    // 0 connected, 1 not connected, 2 connecting, 3 couldn't connect, 4 not paired, 5 bluetooth off
     in property <int> state: 0;
     in-out property <int> mode-index: 0;
     in-out property <int> volume: 50;
@@ -397,6 +397,7 @@ export component Flyout inherits Window {
                             text: root.state == 1 ? "Not connected"
                                 : root.state == 2 ? "Connecting…"
                                 : root.state == 3 ? "Couldn't connect"
+                                : root.state == 5 ? "Bluetooth is off"
                                 : "Pair Liberty 4 NC in Windows Bluetooth settings first";
                             font-size: 12px;
                             wrap: word-wrap;

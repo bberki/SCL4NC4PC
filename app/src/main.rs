@@ -83,6 +83,10 @@ impl App {
         }
         match &s.conn {
             Conn::Connected(snap) => self.show_batteries(&snap.batteries),
+            Conn::BluetoothOff => {
+                self.tray.set_tooltip("Liberty 4 NC â€” Bluetooth is off");
+                self.tray.set_connected(false);
+            }
             _ => {
                 self.tray.set_tooltip(&tooltip(None));
                 self.tray.set_connected(false);
@@ -314,7 +318,7 @@ fn run_demo() -> anyhow::Result<()> {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
     tray.set_connected(true);
-    tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
+    tray.set_tooltip("Liberty 4 NC â€” L 80% Â· R 80% Â· Case 60%");
     DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
     let weak = ui.as_weak();
@@ -350,7 +354,7 @@ fn on_demo_tray(e: TrayEvent) {
         let ui = flyout.ui();
         match e {
             TrayEvent::Toggle => flyout.toggle(),
-            TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 5),
+            TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 6),
             TrayEvent::ToggleAutostart => {
                 ui.set_left_charging(!ui.get_left_charging());
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });

@@ -6,6 +6,7 @@ use macaddr::MacAddr6;
 use tokio::sync::watch;
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
 use windows::Devices::Enumeration::DeviceInformation;
+use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairedEarbuds {
@@ -63,6 +64,42 @@ pub fn watch_connected(mac: MacAddr6) -> anyhow::Result<watch::Receiver<bool>> {
                 std::thread::sleep(Duration::from_secs(1));
                 tx.send_if_modified(|v| {
                     let now = connected(&device);
+                    std::mem::replace(v, now) != now
+                });
+            }
+        })?;
+    Ok(rx)
+}
+
+fn bluetooth_radio() -> Option<Radio> {
+    let radios = Radio::GetRadiosAsync().ok()?.join().ok()?;
+    radios
+        .into_iter()
+        .find(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth))
+}
+
+/// Reports whether the Bluetooth radio is on. A background thread checks once a second and
+/// stops when the receiver is dropped. No Bluetooth radio at all (adapter disabled) reads as off;
+/// a failing query reads as on, so a broken API never blocks connecting.
+pub fn watch_radio() -> anyhow::Result<watch::Receiver<bool>> {
+    let check = |radio: &mut Option<Radio>| -> bool {
+        if radio.is_none() {
+            *radio = bluetooth_radio();
+        }
+        match radio {
+            Some(r) => r.State().map_or(true, |s| s == RadioState::On),
+            None => false,
+        }
+    };
+    let mut radio = bluetooth_radio();
+    let (tx, rx) = watch::channel(check(&mut radio));
+    std::thread::Builder::new()
+        .name("bt-radio".into())
+        .spawn(move || {
+            while !tx.is_closed() {
+                std::thread::sleep(Duration::from_secs(1));
+                tx.send_if_modified(|v| {
+                    let now = check(&mut radio);
                     std::mem::replace(v, now) != now
                 });
             }

@@ -10,6 +10,7 @@ pub enum Conn {
     Disconnected,
     Connecting,
     Failed,
+    BluetoothOff,
     Connected(Snapshot),
 }
 
@@ -25,6 +26,7 @@ pub struct UiState {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     NoPairedDevice,
+    BluetoothOff,
     Disconnected,
     ConnectStarted,
     ConnectFailed,
@@ -44,6 +46,7 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
     };
     match e {
         Event::NoPairedDevice => offline(Conn::NotPaired),
+        Event::BluetoothOff => offline(Conn::BluetoothOff),
         Event::Disconnected => offline(Conn::Disconnected),
         Event::ConnectStarted => offline(Conn::Connecting),
         Event::ConnectFailed => offline(Conn::Failed),
@@ -97,6 +100,7 @@ pub fn flyout_state(c: &Conn) -> i32 {
         Conn::Connecting => 2,
         Conn::Failed => 3,
         Conn::NotPaired => 4,
+        Conn::BluetoothOff => 5,
     }
 }
 
@@ -193,6 +197,15 @@ mod tests {
         let s = reduce(&s, &Event::ModeClicked(2, ListeningMode::Transparency));
         let s = reduce(&s, &Event::ModeDone(1));
         assert_eq!(s.pending_mode, Some((2, ListeningMode::Transparency)));
+    }
+
+    #[test]
+    fn bluetooth_off_state() {
+        let s = connected(ListeningMode::Normal);
+        let s = reduce(&s, &Event::BluetoothOff);
+        assert_eq!(s.conn, Conn::BluetoothOff);
+        assert_eq!(flyout_state(&s.conn), 5);
+        assert_eq!(s.shown_mode, None);
     }
 
     #[test]
