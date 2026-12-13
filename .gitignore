@@ -4,6 +4,6 @@ bin/
 .superpowers/
 
 # Local only: planning notes and third-party images
-assets/
+/assets/
 docs/plans/
 docs/specs/

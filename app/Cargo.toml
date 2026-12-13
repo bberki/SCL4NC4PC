@@ -52,3 +52,4 @@ windows = { version = "0.62", features = [
 
 [build-dependencies]
 slint-build = "1.19"
+embed-resource = "3"

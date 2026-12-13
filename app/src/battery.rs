@@ -90,8 +90,14 @@ mod tests {
 
     #[test]
     fn status_tooltip_text() {
-        assert_eq!(status_tooltip("Bluetooth is off"), "Liberty 4 NC \u{2014} Bluetooth is off");
-        assert_eq!(status_tooltip("Connection paused"), "Liberty 4 NC \u{2014} Connection paused");
+        assert_eq!(
+            status_tooltip("Bluetooth is off"),
+            "Liberty 4 NC \u{2014} Bluetooth is off"
+        );
+        assert_eq!(
+            status_tooltip("Connection paused"),
+            "Liberty 4 NC \u{2014} Connection paused"
+        );
     }
 
     fn both(l: u8, r: u8) -> Batteries {
