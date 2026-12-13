@@ -1,6 +1,6 @@
 //! Native Windows notifications.
 
-use tauri_winrt_notification::{IconCrop, Toast};
+use tauri_winrt_notification::Toast;
 use windows_registry::CURRENT_USER;
 
 pub const AUMID: &str = "SCL4NC4PC.Liberty4NCTray";
@@ -37,12 +37,7 @@ pub fn ensure_registration() -> anyhow::Result<()> {
 }
 
 pub fn show(title: &str, body: &str) -> anyhow::Result<()> {
-    let mut toast = Toast::new(AUMID).title(title).text1(body);
-    // The logo inside the toast itself: Windows may keep showing a cached generic header icon.
-    if let Ok(logo) = logo_file() {
-        toast = toast.icon(&logo, IconCrop::Square, "Liberty 4 NC");
-    }
-    toast.show()?;
+    Toast::new(AUMID).title(title).text1(body).show()?;
     Ok(())
 }
 
