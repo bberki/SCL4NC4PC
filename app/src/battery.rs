@@ -58,9 +58,70 @@ pub fn tooltip(batteries: Option<&Batteries>) -> String {
     }
 }
 
+/// When the two buds lose their link to each other (one is in the closed case), the host bud keeps
+/// reporting the other one's last level. `tws` is the library's TwsStatus value
+/// ("Connected"/"Disconnected"), `host` its HostDevice value ("Left"/"Right").
+pub fn drop_detached_side(mut b: Batteries, tws: Option<&str>, host: Option<&str>) -> Batteries {
+    if tws != Some("Disconnected") {
+        return b;
+    }
+    match host {
+        Some("Right") => {
+            b.left = None;
+            b.left_charging = false;
+        }
+        Some("Left") => {
+            b.right = None;
+            b.right_charging = false;
+        }
+        _ => {}
+    }
+    b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn both(l: u8, r: u8) -> Batteries {
+        Batteries {
+            left: Some(l),
+            right: Some(r),
+            case: Some(60),
+            left_charging: true,
+            right_charging: true,
+        }
+    }
+
+    #[test]
+    fn detached_left_bud_is_unknown() {
+        // Lid closed on the left bud: the right bud (host) still reports the left's last level.
+        let b = drop_detached_side(both(80, 100), Some("Disconnected"), Some("Right"));
+        assert_eq!(b.left, None);
+        assert!(!b.left_charging);
+        assert_eq!(b.right, Some(100));
+        assert!(b.right_charging);
+        assert_eq!(b.case, Some(60));
+    }
+
+    #[test]
+    fn detached_right_bud_is_unknown() {
+        let b = drop_detached_side(both(80, 100), Some("Disconnected"), Some("Left"));
+        assert_eq!((b.left, b.right), (Some(80), None));
+    }
+
+    #[test]
+    fn connected_buds_keep_both_sides() {
+        assert_eq!(
+            drop_detached_side(both(80, 100), Some("Connected"), Some("Right")),
+            both(80, 100)
+        );
+        assert_eq!(drop_detached_side(both(80, 100), None, None), both(80, 100));
+        assert_eq!(
+            drop_detached_side(both(80, 100), Some("Disconnected"), None),
+            both(80, 100)
+        );
+    }
 
     #[test]
     fn parse_level_converts_steps() {
@@ -93,13 +154,23 @@ mod tests {
 
     #[test]
     fn tooltip_connected() {
-        let b = Batteries { left: Some(80), right: Some(80), case: Some(60), ..Default::default() };
+        let b = Batteries {
+            left: Some(80),
+            right: Some(80),
+            case: Some(60),
+            ..Default::default()
+        };
         assert_eq!(tooltip(Some(&b)), "Liberty 4 NC — L 80% · R 80% · Case 60%");
     }
 
     #[test]
     fn batteries_missing_side_is_none() {
-        let b = Batteries { left: None, right: Some(40), case: None, ..Default::default() };
+        let b = Batteries {
+            left: None,
+            right: Some(40),
+            case: None,
+            ..Default::default()
+        };
         assert_eq!(tooltip(Some(&b)), "Liberty 4 NC — L — · R 40% · Case —");
     }
 

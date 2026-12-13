@@ -39,7 +39,10 @@ pub fn find_paired_liberty() -> anyhow::Result<Option<PairedEarbuds>> {
             continue;
         }
         let device = BluetoothDevice::FromIdAsync(&info.Id()?)?.join()?;
-        return Ok(Some(PairedEarbuds { name, mac: mac_from_u64(device.BluetoothAddress()?) }));
+        return Ok(Some(PairedEarbuds {
+            name,
+            mac: mac_from_u64(device.BluetoothAddress()?),
+        }));
     }
     Ok(None)
 }
@@ -49,18 +52,21 @@ pub fn find_paired_liberty() -> anyhow::Result<Option<PairedEarbuds>> {
 pub fn watch_connected(mac: MacAddr6) -> anyhow::Result<watch::Receiver<bool>> {
     let device = BluetoothDevice::FromBluetoothAddressAsync(mac_to_u64(mac))?.join()?;
     let connected = |d: &BluetoothDevice| {
-        d.ConnectionStatus().is_ok_and(|s| s == BluetoothConnectionStatus::Connected)
+        d.ConnectionStatus()
+            .is_ok_and(|s| s == BluetoothConnectionStatus::Connected)
     };
     let (tx, rx) = watch::channel(connected(&device));
-    std::thread::Builder::new().name("bt-watch".into()).spawn(move || {
-        while !tx.is_closed() {
-            std::thread::sleep(Duration::from_secs(1));
-            tx.send_if_modified(|v| {
-                let now = connected(&device);
-                std::mem::replace(v, now) != now
-            });
-        }
-    })?;
+    std::thread::Builder::new()
+        .name("bt-watch".into())
+        .spawn(move || {
+            while !tx.is_closed() {
+                std::thread::sleep(Duration::from_secs(1));
+                tx.send_if_modified(|v| {
+                    let now = connected(&device);
+                    std::mem::replace(v, now) != now
+                });
+            }
+        })?;
     Ok(rx)
 }
 
@@ -78,7 +84,13 @@ mod tests {
 
     #[test]
     fn mac_from_bluetooth_address() {
-        assert_eq!(mac_from_u64(0xE8EECCABBBFC).to_string(), "E8:EE:CC:AB:BB:FC");
-        assert_eq!(mac_to_u64("E8:EE:CC:AB:BB:FC".parse().unwrap()), 0xE8EECCABBBFC);
+        assert_eq!(
+            mac_from_u64(0xE8EECCABBBFC).to_string(),
+            "E8:EE:CC:AB:BB:FC"
+        );
+        assert_eq!(
+            mac_to_u64("E8:EE:CC:AB:BB:FC".parse().unwrap()),
+            0xE8EECCABBBFC
+        );
     }
 }

@@ -33,9 +33,12 @@ fn select_backend() -> anyhow::Result<()> {
 /// The OpenSCQ30 GUI, for "More settings": in `bin\` next to our exe, or next to our exe.
 fn openscq30_gui() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [dir.join("bin").join("openscq30-gui.exe"), dir.join("openscq30-gui.exe")]
-        .into_iter()
-        .find(|p| p.is_file())
+    [
+        dir.join("bin").join("openscq30-gui.exe"),
+        dir.join("openscq30-gui.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
 }
 
 struct App {
@@ -98,9 +101,10 @@ impl App {
         self.tray.set_tooltip(&tooltip(Some(b)));
         self.tray.set_connected(true);
         let mut n = self.notifier.borrow_mut();
-        for (side, level, charging) in
-            [(Side::Left, b.left, b.left_charging), (Side::Right, b.right, b.right_charging)]
-        {
+        for (side, level, charging) in [
+            (Side::Left, b.left, b.left_charging),
+            (Side::Right, b.right, b.right_charging),
+        ] {
             if let Some(alert) = n.update(side, level, charging) {
                 let (title, body) = alert.text();
                 if let Err(e) = toast::show(&title, &body) {
@@ -150,11 +154,12 @@ impl App {
         if self.flyout.is_visible() {
             self.refresh_volume();
             let weak = Rc::downgrade(self);
-            self.volume_timer.start(slint::TimerMode::Repeated, VOLUME_POLL, move || {
-                if let Some(app) = weak.upgrade() {
-                    app.poll_volume();
-                }
-            });
+            self.volume_timer
+                .start(slint::TimerMode::Repeated, VOLUME_POLL, move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.poll_volume();
+                    }
+                });
         }
     }
 
@@ -170,7 +175,8 @@ impl App {
                 if let Err(e) = result {
                     eprintln!("autostart: {e}");
                 }
-                self.tray.set_autostart_checked(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false));
+                self.tray
+                    .set_autostart_checked(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false));
             }
             TrayEvent::Quit => {
                 let _ = slint::quit_event_loop();
@@ -198,7 +204,9 @@ impl App {
     }
 
     fn select_mode(&self, index: i32) {
-        let Some(m) = ListeningMode::from_index(index) else { return };
+        let Some(m) = ListeningMode::from_index(index) else {
+            return;
+        };
         let n = self.mode_seq.get() + 1;
         self.mode_seq.set(n);
         self.apply(&Event::ModeClicked(n, m));
@@ -226,14 +234,20 @@ fn run() -> anyhow::Result<()> {
         }
     }
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
     let ui = Flyout::new()?;
     ui.set_state(1);
     let flyout = FlyoutWindow::new(ui.clone_strong());
     let gui = openscq30_gui();
-    let tray = Tray::new(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false), gui.is_some(), |e| {
-        post(move |app| app.on_tray(e));
-    })?;
+    let tray = Tray::new(
+        autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false),
+        gui.is_some(),
+        |e| {
+            post(move |app| app.on_tray(e));
+        },
+    )?;
     let controller = Controller::start(rt.handle(), |e| post(move |app| app.apply(&e)));
 
     let app = Rc::new(App {
@@ -308,7 +322,9 @@ fn run_demo() -> anyhow::Result<()> {
         let ui = weak.unwrap();
         ui.set_state(2);
         let weak = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(1500), move || weak.unwrap().set_state(0));
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            weak.unwrap().set_state(0)
+        });
     });
     let (f, t) = (flyout.clone(), tray.clone());
     ui.on_settings_clicked(move || {
@@ -328,7 +344,9 @@ thread_local! {
 fn on_demo_tray(e: TrayEvent) {
     DEMO.with(|d| {
         let d = d.borrow();
-        let Some((flyout, _tray)) = d.as_ref() else { return };
+        let Some((flyout, _tray)) = d.as_ref() else {
+            return;
+        };
         let ui = flyout.ui();
         match e {
             TrayEvent::Toggle => flyout.toggle(),

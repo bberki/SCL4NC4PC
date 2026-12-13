@@ -11,7 +11,7 @@ use openscq30_lib::{
     storage::PairedDevice,
 };
 
-use crate::battery::{Batteries, parse_charging, parse_level};
+use crate::battery::{Batteries, drop_detached_side, parse_charging, parse_level};
 use crate::mode::ListeningMode;
 
 pub type Device = Arc<dyn OpenSCQ30Device + Send + Sync>;
@@ -33,11 +33,20 @@ pub fn db_path() -> PathBuf {
 
 /// Registers the earbuds with OpenSCQ30 as a Liberty 4 NC, unless already registered.
 pub async fn ensure_paired(session: &OpenSCQ30Session, mac: MacAddr6) -> anyhow::Result<()> {
-    if session.paired_devices().await?.iter().any(|d| d.mac_address == mac) {
+    if session
+        .paired_devices()
+        .await?
+        .iter()
+        .any(|d| d.mac_address == mac)
+    {
         return Ok(());
     }
     session
-        .pair(PairedDevice { mac_address: mac, model: DeviceModel::SoundcoreA3947, is_demo: false })
+        .pair(PairedDevice {
+            mac_address: mac,
+            model: DeviceModel::SoundcoreA3947,
+            is_demo: false,
+        })
         .await?;
     Ok(())
 }
@@ -56,21 +65,27 @@ pub fn snapshot(dev: &Device) -> Snapshot {
         Some(Setting::Select { value, .. }) => ListeningMode::from_lib(&value),
         _ => None,
     };
+    let batteries = Batteries {
+        left: level(SettingId::BatteryLevelLeft),
+        right: level(SettingId::BatteryLevelRight),
+        case: level(SettingId::CaseBatteryLevel),
+        left_charging: charging(SettingId::IsChargingLeft),
+        right_charging: charging(SettingId::IsChargingRight),
+    };
+    let tws = info(dev, SettingId::TwsStatus);
+    let host = info(dev, SettingId::HostDevice);
     Snapshot {
-        batteries: Batteries {
-            left: level(SettingId::BatteryLevelLeft),
-            right: level(SettingId::BatteryLevelRight),
-            case: level(SettingId::CaseBatteryLevel),
-            left_charging: charging(SettingId::IsChargingLeft),
-            right_charging: charging(SettingId::IsChargingRight),
-        },
+        batteries: drop_detached_side(batteries, tws.as_deref(), host.as_deref()),
         mode,
     }
 }
 
 pub async fn set_mode(dev: &Device, mode: ListeningMode) -> anyhow::Result<()> {
-    dev.set_setting_values(vec![(SettingId::AmbientSoundMode, Value::String(mode.as_lib().into()))])
-        .await?;
+    dev.set_setting_values(vec![(
+        SettingId::AmbientSoundMode,
+        Value::String(mode.as_lib().into()),
+    )])
+    .await?;
     Ok(())
 }
 
@@ -82,7 +97,11 @@ mod tests {
         let session = OpenSCQ30Session::new_with_in_memory_db().await.unwrap();
         let mac: MacAddr6 = "00:00:00:00:00:01".parse().unwrap();
         session
-            .pair(PairedDevice { mac_address: mac, model: DeviceModel::SoundcoreA3947, is_demo: true })
+            .pair(PairedDevice {
+                mac_address: mac,
+                model: DeviceModel::SoundcoreA3947,
+                is_demo: true,
+            })
             .await
             .unwrap();
         session.connect(mac).await.unwrap()
@@ -99,7 +118,11 @@ mod tests {
     #[tokio::test]
     async fn set_mode_changes_snapshot() {
         let dev = demo().await;
-        for m in [ListeningMode::Transparency, ListeningMode::Normal, ListeningMode::NoiseCanceling] {
+        for m in [
+            ListeningMode::Transparency,
+            ListeningMode::Normal,
+            ListeningMode::NoiseCanceling,
+        ] {
             set_mode(&dev, m).await.unwrap();
             assert_eq!(snapshot(&dev).mode, Some(m));
         }

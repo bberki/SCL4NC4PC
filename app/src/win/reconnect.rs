@@ -24,8 +24,12 @@ pub fn request_audio_reconnect(name_contains: &str) -> anyhow::Result<bool> {
         let col = en.EnumAudioEndpoints(eRender, DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
         for i in 0..col.GetCount()? {
             let dev = col.Item(i)?;
-            let Ok(store) = dev.OpenPropertyStore(STGM_READ) else { continue };
-            let Ok(name) = store.GetValue(&PKEY_Device_FriendlyName) else { continue };
+            let Ok(store) = dev.OpenPropertyStore(STGM_READ) else {
+                continue;
+            };
+            let Ok(name) = store.GetValue(&PKEY_Device_FriendlyName) else {
+                continue;
+            };
             if !name.to_string().to_lowercase().contains(&needle) {
                 continue;
             }
@@ -42,7 +46,9 @@ unsafe fn send_reconnect(en: &IMMDeviceEnumerator, dev: &IMMDevice) -> windows::
         let topo: IDeviceTopology = dev.Activate(CLSCTX_ALL, None)?;
         let part: IPart = topo.GetConnector(0)?.GetConnectedTo()?.cast()?;
         let filter_id = part.GetTopologyObject()?.GetDeviceId()?;
-        let ks: IKsControl = en.GetDevice(PCWSTR(filter_id.0))?.Activate(CLSCTX_ALL, None)?;
+        let ks: IKsControl = en
+            .GetDevice(PCWSTR(filter_id.0))?
+            .Activate(CLSCTX_ALL, None)?;
         let mut prop = KSIDENTIFIER::default();
         prop.Anonymous.Anonymous = KSIDENTIFIER_0_0 {
             Set: KSPROPSETID_BtAudio,
@@ -50,6 +56,12 @@ unsafe fn send_reconnect(en: &IMMDeviceEnumerator, dev: &IMMDevice) -> windows::
             Flags: KSPROPERTY_TYPE_GET,
         };
         let mut returned = 0u32;
-        ks.KsProperty(&prop, size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut returned)
+        ks.KsProperty(
+            &prop,
+            size_of::<KSIDENTIFIER>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+        )
     }
 }

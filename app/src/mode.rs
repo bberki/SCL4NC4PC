@@ -29,7 +29,9 @@ impl ListeningMode {
     }
 
     pub fn from_index(index: i32) -> Option<Self> {
-        usize::try_from(index).ok().and_then(|i| Self::ORDER.get(i).copied())
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| Self::ORDER.get(i).copied())
     }
 }
 
@@ -39,7 +41,11 @@ mod tests {
 
     #[test]
     fn mode_round_trips() {
-        for m in [ListeningMode::NoiseCanceling, ListeningMode::Normal, ListeningMode::Transparency] {
+        for m in [
+            ListeningMode::NoiseCanceling,
+            ListeningMode::Normal,
+            ListeningMode::Transparency,
+        ] {
             assert_eq!(ListeningMode::from_lib(m.as_lib()), Some(m));
             assert_eq!(ListeningMode::from_index(m.index()), Some(m));
         }

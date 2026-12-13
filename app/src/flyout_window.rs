@@ -8,9 +8,12 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{ComponentHandle, PhysicalPosition};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
 };
 
 use crate::Flyout;
@@ -43,7 +46,12 @@ impl Clone for FlyoutWindow {
 
 impl FlyoutWindow {
     pub fn new(ui: Flyout) -> Self {
-        let this = Self { ui, hidden_at: Rc::default(), visible: Rc::default(), had_focus: Rc::default() };
+        let this = Self {
+            ui,
+            hidden_at: Rc::default(),
+            visible: Rc::default(),
+            had_focus: Rc::default(),
+        };
         let weak = this.clone();
         this.ui.window().on_winit_window_event(move |_, e| {
             match e {
@@ -69,7 +77,11 @@ impl FlyoutWindow {
     pub fn toggle(&self) {
         if self.visible.get() {
             self.hide();
-        } else if self.hidden_at.get().is_none_or(|t| t.elapsed() > REOPEN_GUARD) {
+        } else if self
+            .hidden_at
+            .get()
+            .is_none_or(|t| t.elapsed() > REOPEN_GUARD)
+        {
             self.show();
         }
     }
@@ -77,7 +89,9 @@ impl FlyoutWindow {
     pub fn show(&self) {
         let t = theme::current();
         self.ui.set_dark(t.dark);
-        self.ui.set_accent(slint::Color::from_rgb_u8(t.accent.0, t.accent.1, t.accent.2));
+        self.ui.set_accent(slint::Color::from_rgb_u8(
+            t.accent.0, t.accent.1, t.accent.2,
+        ));
         self.ui.set_reduce_motion(!animations_enabled());
         self.ui.set_open(false);
         self.had_focus.set(false);
@@ -120,7 +134,12 @@ impl FlyoutWindow {
         let mut rc = RECT::default();
         // SAFETY: SPI_GETWORKAREA writes a RECT to the pointer.
         let ok = unsafe {
-            SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut rc).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some((&raw mut rc).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
         };
         if ok.is_err() {
             return;

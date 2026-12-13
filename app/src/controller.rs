@@ -36,7 +36,10 @@ pub struct Controller {
 type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 
 impl Controller {
-    pub fn start(rt: &tokio::runtime::Handle, emit: impl Fn(Event) + Send + Sync + 'static) -> Controller {
+    pub fn start(
+        rt: &tokio::runtime::Handle,
+        emit: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Controller {
         let (tx, rx) = mpsc::unbounded_channel();
         rt.spawn(run(rx, Arc::new(emit)));
         Controller { tx }
@@ -67,7 +70,9 @@ enum DevEvent {
 }
 
 async fn device_event(live: &mut Option<Live>) -> DevEvent {
-    let Some(l) = live else { return std::future::pending().await };
+    let Some(l) = live else {
+        return std::future::pending().await;
+    };
     tokio::select! {
         r = l.changes.changed() => if r.is_ok() { DevEvent::Changed } else { DevEvent::Lost },
         r = l.status.changed() => {
@@ -157,10 +162,17 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             }
             Wake::Cmd(Some(Command::SetMode(n, m))) => {
                 let ok = match &live {
-                    Some(l) => device::set_mode(&l.dev, m).await.map_err(|e| eprintln!("set mode: {e}")).is_ok(),
+                    Some(l) => device::set_mode(&l.dev, m)
+                        .await
+                        .map_err(|e| eprintln!("set mode: {e}"))
+                        .is_ok(),
                     None => false,
                 };
-                emit(if ok { Event::ModeDone(n) } else { Event::ModeFailed(n) });
+                emit(if ok {
+                    Event::ModeDone(n)
+                } else {
+                    Event::ModeFailed(n)
+                });
             }
             Wake::Cmd(Some(Command::Release)) => {
                 paused = true;
@@ -230,7 +242,11 @@ async fn connect(
     };
     match tokio::time::timeout(CONNECT_TIMEOUT, attempt).await {
         Ok(Ok(dev)) => {
-            let live = Live { changes: dev.watch_for_changes(), status: dev.connection_status(), dev };
+            let live = Live {
+                changes: dev.watch_for_changes(),
+                status: dev.connection_status(),
+                dev,
+            };
             emit(Event::Connected(device::snapshot(&live.dev)));
             Some(live)
         }

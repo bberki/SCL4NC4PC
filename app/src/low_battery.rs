@@ -19,7 +19,10 @@ impl Alert {
             Side::Left => "Left",
             Side::Right => "Right",
         };
-        ("Liberty 4 NC battery low".to_string(), format!("{side} {}%", self.percent))
+        (
+            "Liberty 4 NC battery low".to_string(),
+            format!("{side} {}%", self.percent),
+        )
     }
 }
 
@@ -52,7 +55,10 @@ impl LowBatteryNotifier {
             return None;
         }
         *slot = Some(threshold);
-        Some(Alert { side, percent: level })
+        Some(Alert {
+            side,
+            percent: level,
+        })
     }
 }
 
@@ -64,9 +70,15 @@ mod tests {
     fn notifier_fires_once_per_threshold() {
         let mut n = LowBatteryNotifier::new();
         assert!(n.update(Side::Left, Some(40), false).is_none());
-        assert_eq!(n.update(Side::Left, Some(20), false).map(|a| a.percent), Some(20));
+        assert_eq!(
+            n.update(Side::Left, Some(20), false).map(|a| a.percent),
+            Some(20)
+        );
         assert!(n.update(Side::Left, Some(20), false).is_none());
-        assert_eq!(n.update(Side::Left, Some(0), false).map(|a| a.percent), Some(0));
+        assert_eq!(
+            n.update(Side::Left, Some(0), false).map(|a| a.percent),
+            Some(0)
+        );
         assert!(n.update(Side::Left, Some(0), false).is_none());
     }
 
@@ -108,8 +120,15 @@ mod tests {
     #[test]
     fn alert_text() {
         assert_eq!(
-            Alert { side: Side::Left, percent: 20 }.text(),
-            ("Liberty 4 NC battery low".to_string(), "Left 20%".to_string())
+            Alert {
+                side: Side::Left,
+                percent: 20
+            }
+            .text(),
+            (
+                "Liberty 4 NC battery low".to_string(),
+                "Left 20%".to_string()
+            )
         );
     }
 }

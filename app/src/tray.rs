@@ -18,8 +18,10 @@ pub(crate) fn headphones_rgba(size: u32, color: [u8; 4]) -> Vec<u8> {
         let (cx, cy) = (16.0, 16.0);
         let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
         let band = y <= cy && (10.0..=12.5).contains(&d);
-        let side = (18.0..=22.0).contains(&y) && ((3.5..=6.0).contains(&x) || (26.0..=28.5).contains(&x));
-        let cup = (18.0..=29.0).contains(&y) && ((3.0..=10.0).contains(&x) || (22.0..=29.0).contains(&x));
+        let side =
+            (18.0..=22.0).contains(&y) && ((3.5..=6.0).contains(&x) || (26.0..=28.5).contains(&x));
+        let cup =
+            (18.0..=29.0).contains(&y) && ((3.0..=10.0).contains(&x) || (22.0..=29.0).contains(&x));
         band || side || cup
     };
     let scale = 32.0 / size as f32;
@@ -52,10 +54,18 @@ fn taskbar_is_light() -> bool {
 }
 
 fn icon(connected: bool) -> anyhow::Result<Icon> {
-    let rgb = if taskbar_is_light() { [0, 0, 0] } else { [255, 255, 255] };
+    let rgb = if taskbar_is_light() {
+        [0, 0, 0]
+    } else {
+        [255, 255, 255]
+    };
     let alpha = if connected { 255 } else { 102 };
     const SIZE: u32 = 32;
-    Ok(Icon::from_rgba(headphones_rgba(SIZE, [rgb[0], rgb[1], rgb[2], alpha]), SIZE, SIZE)?)
+    Ok(Icon::from_rgba(
+        headphones_rgba(SIZE, [rgb[0], rgb[1], rgb[2], alpha]),
+        SIZE,
+        SIZE,
+    )?)
 }
 
 pub struct Tray {
@@ -88,11 +98,17 @@ impl Tray {
         let sink = std::sync::Arc::new(sink);
         let tray_sink = sink.clone();
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
                 tray_sink(TrayEvent::Toggle);
             }
         }));
-        let (more_id, autostart_id, quit_id) = (more.id().clone(), autostart.id().clone(), quit.id().clone());
+        let (more_id, autostart_id, quit_id) =
+            (more.id().clone(), autostart.id().clone(), quit.id().clone());
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             let ev = if e.id == more_id {
                 TrayEvent::MoreSettings
@@ -105,7 +121,11 @@ impl Tray {
             };
             sink(ev);
         })));
-        Ok(Tray { icon, menu, autostart })
+        Ok(Tray {
+            icon,
+            menu,
+            autostart,
+        })
     }
 
     pub fn set_tooltip(&self, text: &str) {

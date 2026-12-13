@@ -169,8 +169,11 @@ component BatteryItem inherits HorizontalLayout {
     in property <int> pct; // -1 = unknown
     in property <bool> charging;
     in property <Palette> pal;
+    in property <color> accent;
 
     spacing: 5px;
+    // A bud that isn't reporting (e.g. in the closed case) is shown faded.
+    opacity: pct < 0 ? 0.45 : 1;
     alignment: start;
     Text {
         text: name;
@@ -181,7 +184,7 @@ component BatteryItem inherits HorizontalLayout {
     Icon {
         text: pct < 0 ? Glyph.battery-unknown
             : charging ? Glyph.charging[round(pct / 10)] : Glyph.battery[round(pct / 10)];
-        color: pct == 0 ? pal.crit : pct > 0 && pct <= 20 ? pal.warn : pal.text;
+        color: charging ? accent : pct == 0 ? pal.crit : pct > 0 && pct <= 20 ? pal.warn : pal.text;
     }
     Text {
         text: pct < 0 ? "—" : pct + "%";
@@ -381,9 +384,9 @@ export component Flyout inherits Window {
                         spacing: 14px;
                         alignment: start;
                         horizontal-stretch: 1;
-                        BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; }
-                        BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; }
-                        BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; }
+                        BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; accent: root.accent; }
+                        BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; accent: root.accent; }
+                        BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; accent: root.accent; }
                     }
                     if root.state != 0: HorizontalLayout {
                         spacing: 8px;

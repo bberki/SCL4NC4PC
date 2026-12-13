@@ -12,7 +12,9 @@ pub fn ensure_registration() -> anyhow::Result<()> {
     key.set_string("DisplayName", "Liberty 4 NC")?;
     // SAFETY: sets this process's AppUserModelID; the HSTRING outlives the call.
     unsafe {
-        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(AUMID))?
+        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
+            &windows::core::HSTRING::from(AUMID),
+        )?
     };
     Ok(())
 }

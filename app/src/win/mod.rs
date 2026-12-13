@@ -10,7 +10,10 @@ pub mod volume;
 pub(crate) fn com_init() {
     // SAFETY: plain COM initialization; S_FALSE and RPC_E_CHANGED_MODE both mean COM is usable.
     let _ = unsafe {
-        windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED)
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
     };
 }
 

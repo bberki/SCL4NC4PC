@@ -2,7 +2,9 @@
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{DEVICE_STATE_ACTIVE, IMMDeviceEnumerator, MMDeviceEnumerator, eRender};
+use windows::Win32::Media::Audio::{
+    DEVICE_STATE_ACTIVE, IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 
 pub fn endpoint_name_matches(friendly: &str) -> bool {
@@ -31,9 +33,14 @@ pub fn find_liberty_endpoint() -> anyhow::Result<Option<EndpointVolume>> {
         let col = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
         for i in 0..col.GetCount()? {
             let dev = col.Item(i)?;
-            let name = dev.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+            let name = dev
+                .OpenPropertyStore(STGM_READ)?
+                .GetValue(&PKEY_Device_FriendlyName)?
+                .to_string();
             if endpoint_name_matches(&name) {
-                return Ok(Some(EndpointVolume { inner: dev.Activate(CLSCTX_ALL, None)? }));
+                return Ok(Some(EndpointVolume {
+                    inner: dev.Activate(CLSCTX_ALL, None)?,
+                }));
             }
         }
     }
@@ -43,12 +50,17 @@ pub fn find_liberty_endpoint() -> anyhow::Result<Option<EndpointVolume>> {
 impl EndpointVolume {
     pub fn get(&self) -> anyhow::Result<u8> {
         // SAFETY: valid interface pointer owned by self.
-        Ok(percent_from_scalar(unsafe { self.inner.GetMasterVolumeLevelScalar()? }))
+        Ok(percent_from_scalar(unsafe {
+            self.inner.GetMasterVolumeLevelScalar()?
+        }))
     }
 
     pub fn set(&self, percent: u8) -> anyhow::Result<()> {
         // SAFETY: valid interface pointer owned by self; null event context.
-        unsafe { self.inner.SetMasterVolumeLevelScalar(scalar_from_percent(percent), std::ptr::null())? };
+        unsafe {
+            self.inner
+                .SetMasterVolumeLevelScalar(scalar_from_percent(percent), std::ptr::null())?
+        };
         Ok(())
     }
 }
@@ -60,7 +72,9 @@ mod tests {
     #[test]
     fn endpoint_name_matching() {
         assert!(endpoint_name_matches("Headphones (soundcore Liberty 4 NC)"));
-        assert!(endpoint_name_matches("Kulaklıklar (soundcore Liberty 4 NC)"));
+        assert!(endpoint_name_matches(
+            "Kulaklıklar (soundcore Liberty 4 NC)"
+        ));
         assert!(!endpoint_name_matches("Speakers (Realtek(R) Audio)"));
     }
 

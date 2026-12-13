@@ -37,13 +37,21 @@ pub enum Event {
 }
 
 pub fn reduce(s: &UiState, e: &Event) -> UiState {
-    let offline = |conn| UiState { conn, shown_mode: None, pending_mode: None };
+    let offline = |conn| UiState {
+        conn,
+        shown_mode: None,
+        pending_mode: None,
+    };
     match e {
         Event::NoPairedDevice => offline(Conn::NotPaired),
         Event::Disconnected => offline(Conn::Disconnected),
         Event::ConnectStarted => offline(Conn::Connecting),
         Event::ConnectFailed => offline(Conn::Failed),
-        Event::Connected(snap) => UiState { conn: Conn::Connected(*snap), shown_mode: snap.mode, pending_mode: None },
+        Event::Connected(snap) => UiState {
+            conn: Conn::Connected(*snap),
+            shown_mode: snap.mode,
+            pending_mode: None,
+        },
         Event::Changed(snap) => {
             let pending = s.pending_mode.filter(|&(_, m)| snap.mode != Some(m));
             UiState {
@@ -52,9 +60,16 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
                 pending_mode: pending,
             }
         }
-        Event::ModeClicked(n, m) => UiState { shown_mode: Some(*m), pending_mode: Some((*n, *m)), ..s.clone() },
+        Event::ModeClicked(n, m) => UiState {
+            shown_mode: Some(*m),
+            pending_mode: Some((*n, *m)),
+            ..s.clone()
+        },
         Event::ModeDone(n) => match s.pending_mode {
-            Some((p, _)) if p == *n => UiState { pending_mode: None, ..s.clone() },
+            Some((p, _)) if p == *n => UiState {
+                pending_mode: None,
+                ..s.clone()
+            },
             _ => s.clone(),
         },
         Event::ModeFailed(n) => match s.pending_mode {
@@ -63,7 +78,11 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
                     Conn::Connected(snap) => snap.mode,
                     _ => None,
                 };
-                UiState { shown_mode: device, pending_mode: None, ..s.clone() }
+                UiState {
+                    shown_mode: device,
+                    pending_mode: None,
+                    ..s.clone()
+                }
             }
             _ => s.clone(),
         },
@@ -86,7 +105,10 @@ mod tests {
     use super::*;
 
     fn snap_with(m: ListeningMode) -> Snapshot {
-        Snapshot { mode: Some(m), ..Snapshot::default() }
+        Snapshot {
+            mode: Some(m),
+            ..Snapshot::default()
+        }
     }
 
     fn connected(m: ListeningMode) -> UiState {
@@ -144,7 +166,10 @@ mod tests {
         // The device may echo its old mode before it applies the click.
         let s = connected(ListeningMode::NoiseCanceling);
         let s = reduce(&s, &Event::ModeClicked(1, ListeningMode::Normal));
-        let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::NoiseCanceling)));
+        let s = reduce(
+            &s,
+            &Event::Changed(snap_with(ListeningMode::NoiseCanceling)),
+        );
         assert_eq!(s.shown_mode, Some(ListeningMode::Normal));
         // Once the device reports the clicked mode, the click is settled.
         let s = reduce(&s, &Event::Changed(snap_with(ListeningMode::Normal)));
