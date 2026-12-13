@@ -54,8 +54,13 @@ pub fn tooltip(batteries: Option<&Batteries>) -> String {
             pct(b.right),
             pct(b.case)
         ),
-        None => "Liberty 4 NC — Not connected".to_string(),
+        None => status_tooltip("Not connected"),
     }
+}
+
+/// Tray tooltip for a state without battery levels.
+pub fn status_tooltip(status: &str) -> String {
+    format!("Liberty 4 NC — {status}")
 }
 
 /// When the two buds lose their link to each other (one is in the closed case), the host bud keeps
@@ -82,6 +87,12 @@ pub fn drop_detached_side(mut b: Batteries, tws: Option<&str>, host: Option<&str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_tooltip_text() {
+        assert_eq!(status_tooltip("Bluetooth is off"), "Liberty 4 NC \u{2014} Bluetooth is off");
+        assert_eq!(status_tooltip("Connection paused"), "Liberty 4 NC \u{2014} Connection paused");
+    }
 
     fn both(l: u8, r: u8) -> Batteries {
         Batteries {

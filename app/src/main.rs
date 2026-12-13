@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use liberty4nc_tray::Flyout;
-use liberty4nc_tray::battery::{Batteries, tooltip};
+use liberty4nc_tray::battery::{Batteries, status_tooltip, tooltip};
 use liberty4nc_tray::controller::{Command, Controller};
 use liberty4nc_tray::flyout_window::FlyoutWindow;
 use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
@@ -88,11 +88,11 @@ impl App {
         match &s.conn {
             Conn::Connected(snap) => self.show_batteries(&snap.batteries),
             Conn::Paused => {
-                self.tray.set_tooltip("Liberty 4 NC — Connection paused");
+                self.tray.set_tooltip(&status_tooltip("Connection paused"));
                 self.tray.set_connected(false);
             }
             Conn::BluetoothOff => {
-                self.tray.set_tooltip("Liberty 4 NC â€” Bluetooth is off");
+                self.tray.set_tooltip(&status_tooltip("Bluetooth is off"));
                 self.tray.set_connected(false);
             }
             _ => {
@@ -372,7 +372,7 @@ fn run_demo() -> anyhow::Result<()> {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
     tray.set_connected(true);
-    tray.set_tooltip("Liberty 4 NC â€” L 80% Â· R 80% Â· Case 60%");
+    tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
     DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
     let weak = ui.as_weak();
