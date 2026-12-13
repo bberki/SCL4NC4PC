@@ -53,6 +53,8 @@ struct App {
     endpoint: RefCell<Option<volume::EndpointVolume>>,
     volume_timer: slint::Timer,
     mode_seq: Cell<u64>,
+    /// "Pause connection" is checked: stay off the earbuds until the user resumes.
+    user_paused: Cell<bool>,
     gui: Option<PathBuf>,
 }
 
@@ -85,6 +87,10 @@ impl App {
         }
         match &s.conn {
             Conn::Connected(snap) => self.show_batteries(&snap.batteries),
+            Conn::Paused => {
+                self.tray.set_tooltip("Liberty 4 NC — Connection paused");
+                self.tray.set_connected(false);
+            }
             Conn::BluetoothOff => {
                 self.tray.set_tooltip("Liberty 4 NC â€” Bluetooth is off");
                 self.tray.set_connected(false);
@@ -173,6 +179,7 @@ impl App {
         match e {
             TrayEvent::Toggle => self.toggle_flyout(),
             TrayEvent::MoreSettings => self.open_more_settings(),
+            TrayEvent::TogglePause => self.set_paused(!self.user_paused.get()),
             TrayEvent::ToggleAutostart => {
                 let on = !autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false);
                 let result = std::env::current_exe()
@@ -195,7 +202,6 @@ impl App {
         let Some(gui) = self.gui.clone() else { return };
         self.flyout.hide();
         self.controller.send(Command::Release);
-        let controller = self.controller.clone();
         std::thread::spawn(move || {
             // Give the controller a moment to let go before the GUI tries to connect.
             std::thread::sleep(Duration::from_millis(500));
@@ -205,7 +211,23 @@ impl App {
                 }
                 Err(e) => eprintln!("launch {}: {e}", gui.display()),
             }
-            controller.send(Command::Reacquire);
+            // Back on the UI thread: don't resume if the user paused meanwhile.
+            post(|app| {
+                if !app.user_paused.get() {
+                    app.controller.send(Command::Reacquire);
+                }
+            });
+        });
+    }
+
+    /// Lets go of the earbuds (so a phone or another app can connect) or takes them back.
+    fn set_paused(&self, on: bool) {
+        self.user_paused.set(on);
+        self.tray.set_pause_checked(on);
+        self.controller.send(if on {
+            Command::Release
+        } else {
+            Command::Reacquire
         });
     }
 
@@ -280,6 +302,7 @@ fn run() -> anyhow::Result<()> {
         endpoint: RefCell::default(),
         volume_timer: slint::Timer::default(),
         mode_seq: Cell::new(0),
+        user_paused: Cell::new(false),
         gui,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
@@ -312,6 +335,12 @@ fn run() -> anyhow::Result<()> {
     ui.on_connect_clicked(move || {
         if let Some(app) = weak.upgrade() {
             app.controller.send(Command::Connect);
+        }
+    });
+    let weak = Rc::downgrade(&app);
+    ui.on_resume_clicked(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_paused(false);
         }
     });
     let weak = Rc::downgrade(&app);
@@ -379,7 +408,8 @@ fn on_demo_tray(e: TrayEvent) {
         let ui = flyout.ui();
         match e {
             TrayEvent::Toggle => flyout.toggle(),
-            TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 6),
+            TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 7),
+            TrayEvent::TogglePause => ui.set_state(6),
             TrayEvent::ToggleAutostart => {
                 ui.set_left_charging(!ui.get_left_charging());
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });

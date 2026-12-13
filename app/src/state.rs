@@ -11,6 +11,8 @@ pub enum Conn {
     Connecting,
     Failed,
     BluetoothOff,
+    /// The user (or More settings) let go of the earbuds.
+    Paused,
     Connected(Snapshot),
 }
 
@@ -27,6 +29,7 @@ pub struct UiState {
 pub enum Event {
     NoPairedDevice,
     BluetoothOff,
+    Paused,
     Disconnected,
     ConnectStarted,
     ConnectFailed,
@@ -47,6 +50,7 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
     match e {
         Event::NoPairedDevice => offline(Conn::NotPaired),
         Event::BluetoothOff => offline(Conn::BluetoothOff),
+        Event::Paused => offline(Conn::Paused),
         Event::Disconnected => offline(Conn::Disconnected),
         Event::ConnectStarted => offline(Conn::Connecting),
         Event::ConnectFailed => offline(Conn::Failed),
@@ -101,6 +105,7 @@ pub fn flyout_state(c: &Conn) -> i32 {
         Conn::Failed => 3,
         Conn::NotPaired => 4,
         Conn::BluetoothOff => 5,
+        Conn::Paused => 6,
     }
 }
 
@@ -205,6 +210,15 @@ mod tests {
         let s = reduce(&s, &Event::BluetoothOff);
         assert_eq!(s.conn, Conn::BluetoothOff);
         assert_eq!(flyout_state(&s.conn), 5);
+        assert_eq!(s.shown_mode, None);
+    }
+
+    #[test]
+    fn paused_state() {
+        let s = connected(ListeningMode::Normal);
+        let s = reduce(&s, &Event::Paused);
+        assert_eq!(s.conn, Conn::Paused);
+        assert_eq!(flyout_state(&s.conn), 6);
         assert_eq!(s.shown_mode, None);
     }
 

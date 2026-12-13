@@ -224,7 +224,8 @@ export component Flyout inherits Window {
     in property <bool> dark: true;
     in property <color> accent: dark ? #4CC2FF : #005FB8;
     in property <bool> reduce-motion: false;
-    // 0 connected, 1 not connected, 2 connecting, 3 couldn't connect, 4 not paired, 5 bluetooth off
+    // 0 connected, 1 not connected, 2 connecting, 3 couldn't connect, 4 not paired, 5 bluetooth off,
+    // 6 paused
     in property <int> state: 0;
     in-out property <int> mode-index: 0;
     in-out property <int> volume: 50;
@@ -243,6 +244,7 @@ export component Flyout inherits Window {
     callback mode-selected(int);
     callback volume-changed(int);
     callback connect-clicked();
+    callback resume-clicked();
     callback settings-clicked();
     callback close-requested();
 
@@ -398,6 +400,7 @@ export component Flyout inherits Window {
                                 : root.state == 2 ? "Connecting…"
                                 : root.state == 3 ? "Couldn't connect"
                                 : root.state == 5 ? "Bluetooth is off"
+                                : root.state == 6 ? "Connection paused"
                                 : "Pair Liberty 4 NC in Windows Bluetooth settings first";
                             font-size: 12px;
                             wrap: word-wrap;
@@ -412,6 +415,15 @@ export component Flyout inherits Window {
                                 accent: root.accent;
                                 pal: root.pal;
                                 clicked => { root.connect-clicked(); }
+                            }
+                        }
+                        if root.state == 6: VerticalLayout {
+                            alignment: center;
+                            AccentButton {
+                                text: "Resume";
+                                accent: root.accent;
+                                pal: root.pal;
+                                clicked => { root.resume-clicked(); }
                             }
                         }
                     }

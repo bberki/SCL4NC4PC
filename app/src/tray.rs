@@ -7,6 +7,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub enum TrayEvent {
     Toggle,
     MoreSettings,
+    TogglePause,
     ToggleAutostart,
     Quit,
 }
@@ -71,6 +72,7 @@ fn icon(connected: bool) -> anyhow::Result<Icon> {
 pub struct Tray {
     icon: TrayIcon,
     menu: Menu,
+    pause: CheckMenuItem,
     autostart: CheckMenuItem,
 }
 
@@ -83,10 +85,17 @@ impl Tray {
         sink: impl Fn(TrayEvent) + Send + Sync + 'static,
     ) -> anyhow::Result<Tray> {
         let more = MenuItem::new("More settings", more_settings_available, None);
+        let pause = CheckMenuItem::new("Pause connection", true, false, None);
         let autostart = CheckMenuItem::new("Start with Windows", true, autostart_on, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
-        menu.append_items(&[&more, &autostart, &PredefinedMenuItem::separator(), &quit])?;
+        menu.append_items(&[
+            &more,
+            &pause,
+            &autostart,
+            &PredefinedMenuItem::separator(),
+            &quit,
+        ])?;
 
         let icon = TrayIconBuilder::new()
             .with_icon(icon(false)?)
@@ -107,11 +116,17 @@ impl Tray {
                 tray_sink(TrayEvent::Toggle);
             }
         }));
-        let (more_id, autostart_id, quit_id) =
-            (more.id().clone(), autostart.id().clone(), quit.id().clone());
+        let (more_id, pause_id, autostart_id, quit_id) = (
+            more.id().clone(),
+            pause.id().clone(),
+            autostart.id().clone(),
+            quit.id().clone(),
+        );
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             let ev = if e.id == more_id {
                 TrayEvent::MoreSettings
+            } else if e.id == pause_id {
+                TrayEvent::TogglePause
             } else if e.id == autostart_id {
                 TrayEvent::ToggleAutostart
             } else if e.id == quit_id {
@@ -124,6 +139,7 @@ impl Tray {
         Ok(Tray {
             icon,
             menu,
+            pause,
             autostart,
         })
     }
@@ -136,6 +152,10 @@ impl Tray {
         if let Ok(i) = icon(on) {
             let _ = self.icon.set_icon(Some(i));
         }
+    }
+
+    pub fn set_pause_checked(&self, on: bool) {
+        self.pause.set_checked(on);
     }
 
     pub fn set_autostart_checked(&self, on: bool) {
