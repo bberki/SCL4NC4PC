@@ -2,3 +2,8 @@ target/
 bin/
 *.pdb
 .superpowers/
+
+# Local only: planning notes and third-party images
+assets/
+docs/plans/
+docs/specs/
