@@ -14,7 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 openscq30-lib = { path = "../OpenSCQ30/lib" }
-slint = "1.19"
+slint = { version = "1.19", features = ["unstable-winit-030", "raw-window-handle-06"] }
+raw-window-handle = "0.6"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 macaddr = "1"
 dirs = "7"
@@ -23,6 +24,7 @@ anyhow = "1"
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"
 tauri-winrt-notification = "0.8"
+tray-icon = "0.28"
 windows = { version = "0.62", features = [
     "Foundation",
     "Foundation_Collections",
@@ -31,6 +33,9 @@ windows = { version = "0.62", features = [
     "UI",
     "UI_ViewManagement",
     "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_HiDpi",
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",

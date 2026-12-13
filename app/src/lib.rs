@@ -3,4 +3,9 @@ pub mod battery;
 pub mod low_battery;
 pub mod mode;
 pub mod device;
+pub mod flyout_window;
 pub mod win;
+pub mod layout;
+pub mod tray;
+
+slint::include_modules!();

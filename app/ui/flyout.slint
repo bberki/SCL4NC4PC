@@ -1,7 +1,431 @@
-// Placeholder; replaced by the real flyout in Task 7.
+// Liberty 4 NC tray flyout. Look and sizes: DESIGN.md and demo/flyout.html.
+
+struct Palette {
+    panel: color,
+    footer: color,
+    divider: color,
+    control: color,
+    border: color,
+    text: color,
+    text2: color,
+    track: color,
+    warn: color,
+    crit: color,
+    hover: color,
+    on-accent: color,
+}
+
+global Glyph {
+    out property <string> headphones: "\u{E7F6}";
+    out property <string> note: "\u{E8D6}";
+    out property <string> ear: "\u{F270}";
+    out property <string> settings: "\u{E713}";
+    out property <string> bluetooth: "\u{E702}";
+    out property <[string]> volume: ["\u{E74F}", "\u{E993}", "\u{E994}", "\u{E995}"];
+    // Battery0..9 then Battery10; charging likewise.
+    out property <[string]> battery: [
+        "\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}",
+        "\u{E856}", "\u{E857}", "\u{E858}", "\u{E859}", "\u{E83F}"];
+    out property <[string]> charging: [
+        "\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}",
+        "\u{E860}", "\u{E861}", "\u{E862}", "\u{E863}", "\u{E83E}"];
+    out property <string> battery-unknown: "\u{E996}";
+}
+
+component Icon inherits Text {
+    font-family: "Segoe Fluent Icons";
+    font-size: 16px;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+component ModePart inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> selected;
+    in property <bool> enabled;
+    in property <bool> first;
+    in property <Palette> pal;
+    in property <color> accent;
+    in property <duration> anim;
+    callback clicked;
+
+    background: selected ? accent : touch.has-hover && enabled ? pal.hover : transparent;
+    animate background { duration: anim; }
+
+    Rectangle {
+        x: 0;
+        width: first ? 0 : 1px;
+        background: pal.border;
+    }
+
+    Icon {
+        text: glyph;
+        font-size: 18px;
+        color: selected ? pal.on-accent : pal.text;
+    }
+
+    touch := TouchArea {
+        enabled: enabled;
+        mouse-cursor: selected || !enabled ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component VolumeSlider inherits Rectangle {
+    in-out property <int> value;
+    in property <bool> enabled;
+    in property <Palette> pal;
+    in property <color> accent;
+    callback changed(int);
+
+    height: 20px;
+    forward-focus: focus;
+    property <length> pos: self.width * clamp(value, 0, 100) / 100;
+
+    function set-from(x: length) {
+        if (!root.enabled) { return; }
+        root.value = clamp(round(x / root.width * 100), 0, 100);
+        root.changed(root.value);
+    }
+
+    Rectangle {
+        y: 8px;
+        height: 4px;
+        border-radius: 2px;
+        background: pal.track;
+    }
+    Rectangle {
+        x: 0;
+        y: 8px;
+        width: pos;
+        height: 4px;
+        border-radius: 2px;
+        background: accent;
+    }
+    thumb := Rectangle {
+        x: pos - 10px;
+        y: 0;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: pal.panel;
+        border-width: 1px;
+        border-color: pal.border;
+        Rectangle {
+            property <length> d: touch.has-hover || touch.pressed ? 14px : 12px;
+            width: d;
+            height: d;
+            border-radius: d / 2;
+            background: accent;
+            animate width, height { duration: 100ms; }
+        }
+    }
+    if touch.pressed: Rectangle {
+        x: pos - 18px;
+        y: -30px;
+        width: 36px;
+        height: 22px;
+        border-radius: 4px;
+        background: pal.control;
+        border-width: 1px;
+        border-color: pal.border;
+        Text {
+            text: value;
+            font-size: 12px;
+            color: pal.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: enabled;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.set-from(self.mouse-x); }
+        }
+        moved => {
+            if (self.pressed) { root.set-from(self.mouse-x); }
+        }
+    }
+    focus := FocusScope {
+        enabled: enabled;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) {
+                root.value = min(100, root.value + 2);
+                root.changed(root.value);
+                return accept;
+            }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) {
+                root.value = max(0, root.value - 2);
+                root.changed(root.value);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component BatteryItem inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> pct; // -1 = unknown
+    in property <bool> charging;
+    in property <Palette> pal;
+
+    spacing: 5px;
+    alignment: start;
+    Text {
+        text: name;
+        font-size: 12px;
+        color: pal.text2;
+        vertical-alignment: center;
+    }
+    Icon {
+        text: pct < 0 ? Glyph.battery-unknown
+            : charging ? Glyph.charging[round(pct / 10)] : Glyph.battery[round(pct / 10)];
+        color: pct == 0 ? pal.crit : pct > 0 && pct <= 20 ? pal.warn : pal.text;
+    }
+    Text {
+        text: pct < 0 ? "—" : pct + "%";
+        font-size: 12px;
+        color: pal.text;
+        vertical-alignment: center;
+    }
+}
+
+component AccentButton inherits Rectangle {
+    in property <string> text;
+    in property <color> accent;
+    in property <Palette> pal;
+    callback clicked;
+
+    height: 28px;
+    border-radius: 4px;
+    background: touch.pressed ? accent.darker(10%) : touch.has-hover ? accent.brighter(8%) : accent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: pal.on-accent;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Flyout inherits Window {
+    // Inputs
+    in property <bool> dark: true;
+    in property <color> accent: dark ? #4CC2FF : #005FB8;
+    in property <bool> reduce-motion: false;
+    // 0 connected, 1 not connected, 2 connecting, 3 couldn't connect, 4 not paired
+    in property <int> state: 0;
+    in-out property <int> mode-index: 0;
+    in-out property <int> volume: 50;
+    in property <bool> volume-available: true;
+    in property <int> left-pct: -1;
+    in property <int> right-pct: -1;
+    in property <int> case-pct: -1;
+    in property <bool> left-charging;
+    in property <bool> right-charging;
+    // Set false, show the window, then set true: plays the open animation.
+    in property <bool> open: true;
+
+    // Logical size the window takes, for positioning before the first frame.
+    out property <length> content-height: content.preferred-height;
+
+    callback mode-selected(int);
+    callback volume-changed(int);
+    callback connect-clicked();
+    callback settings-clicked();
+    callback close-requested();
+
+    property <Palette> pal: dark ? {
+        panel: #202020, footer: #1B1B1B, divider: #383838, control: #2D2D2D, border: #3C3C3C,
+        text: #FFFFFF, text2: #C5C5C5, track: #9A9A9A, warn: #FCE100, crit: #FF99A4,
+        hover: #FFFFFF0F, on-accent: #000000E6,
+    } : {
+        panel: #F3F3F3, footer: #EBEBEB, divider: #D6D6D6, control: #FBFBFB, border: #E0E0E0,
+        text: #1A1A1A, text2: #5D5D5D, track: #8A8A8A, warn: #9D5D00, crit: #C42B1C,
+        hover: #0000000A, on-accent: #FFFFFF,
+    };
+    property <bool> live: state == 0;
+    property <duration> anim: reduce-motion ? 0ms : 100ms;
+
     title: "Liberty 4 NC";
+    no-frame: true;
+    always-on-top: true;
     width: 360px;
-    height: 120px;
-    Text { text: "Liberty 4 NC"; }
+    height: content.preferred-height;
+    background: pal.panel;
+    default-font-family: "Segoe UI Variable Text";
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            if (!root.live) { return reject; }
+            if (e.text == Key.RightArrow && root.mode-index < 2) {
+                root.mode-index += 1;
+                root.mode-selected(root.mode-index);
+                return accept;
+            }
+            if (e.text == Key.LeftArrow && root.mode-index > 0) {
+                root.mode-index -= 1;
+                root.mode-selected(root.mode-index);
+                return accept;
+            }
+            reject
+        }
+
+        content := VerticalLayout {
+            y: root.open ? 0 : 12px;
+            opacity: root.open ? 1 : 0;
+            animate y, opacity { duration: root.reduce-motion ? 0ms : 150ms; easing: ease-out; }
+
+            // Listening mode selector
+            VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+                opacity: root.live ? 1 : 0.4;
+
+                Rectangle {
+                    height: 48px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: pal.border;
+                    background: pal.control;
+                    clip: true;
+                    HorizontalLayout {
+                        padding: 1px;
+                        for g[i] in [Glyph.headphones, Glyph.note, Glyph.ear]: ModePart {
+                            glyph: g;
+                            first: i == 0;
+                            selected: root.live && root.mode-index == i;
+                            enabled: root.live;
+                            pal: root.pal;
+                            accent: root.accent;
+                            anim: root.anim;
+                            clicked => {
+                                root.mode-index = i;
+                                root.mode-selected(i);
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    for label[i] in ["Noise cancelling", "Normal", "Transparency"]: Rectangle {
+                        horizontal-stretch: 1;
+                        height: 16px;
+                        Text {
+                            text: label;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            color: root.live && root.mode-index == i ? pal.text : pal.text2;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: pal.divider; }
+
+            // Volume
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 12px;
+                height: 64px;
+                opacity: root.live && root.volume-available ? 1 : 0.4;
+                Icon {
+                    width: 24px;
+                    font-size: 18px;
+                    color: pal.text;
+                    text: root.volume == 0 ? Glyph.volume[0] : root.volume < 34 ? Glyph.volume[1]
+                        : root.volume < 67 ? Glyph.volume[2] : Glyph.volume[3];
+                }
+                VolumeSlider {
+                    y: (parent.height - self.height) / 2;
+                    horizontal-stretch: 1;
+                    value <=> root.volume;
+                    enabled: root.live && root.volume-available;
+                    pal: root.pal;
+                    accent: root.accent;
+                    changed(v) => { root.volume-changed(v); }
+                }
+                Text {
+                    width: 28px;
+                    text: root.volume;
+                    font-size: 12px;
+                    color: pal.text2;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Footer
+            Rectangle {
+                height: 48px;
+                background: pal.footer;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+
+                    if root.state == 0: HorizontalLayout {
+                        spacing: 14px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; }
+                        BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; }
+                        BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; }
+                    }
+                    if root.state != 0: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        Icon { text: Glyph.bluetooth; color: pal.text; }
+                        Text {
+                            text: root.state == 1 ? "Not connected"
+                                : root.state == 2 ? "Connecting…"
+                                : root.state == 3 ? "Couldn't connect"
+                                : "Pair Liberty 4 NC in Windows Bluetooth settings first";
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            color: root.state == 3 ? pal.crit : pal.text;
+                            vertical-alignment: center;
+                            horizontal-stretch: root.state == 4 ? 1 : 0;
+                        }
+                        if root.state == 1 || root.state == 3: VerticalLayout {
+                            alignment: center;
+                            AccentButton {
+                                text: root.state == 3 ? "Try again" : "Connect";
+                                accent: root.accent;
+                                pal: root.pal;
+                                clicked => { root.connect-clicked(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 36px;
+                        y: (parent.height - self.height) / 2;
+                        height: 36px;
+                        border-radius: 4px;
+                        background: gear.has-hover ? pal.hover : transparent;
+                        Icon { text: Glyph.settings; color: pal.text; }
+                        gear := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.settings-clicked(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
