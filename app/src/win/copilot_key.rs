@@ -4,6 +4,30 @@
 /// What the keyboard sends as the last key of the Copilot key's sequence.
 pub const VK_F23: u32 = 0x86;
 
+const SETTING: &str = "CopilotKey";
+
+/// The tray option "Copilot key opens Claude". On unless the user turned it off.
+pub fn is_enabled(app_name: &str) -> bool {
+    windows_registry::CURRENT_USER
+        .open(crate::win::autostart::marker_key(app_name))
+        .and_then(|k| k.get_u32(SETTING))
+        .map_or(true, |v| v != 0)
+}
+
+pub fn set_enabled(app_name: &str, on: bool) -> anyhow::Result<()> {
+    windows_registry::CURRENT_USER
+        .create(crate::win::autostart::marker_key(app_name))?
+        .set_u32(SETTING, u32::from(on))?;
+    Ok(())
+}
+
+/// Whether something handles `claude://` (the Claude app is installed).
+pub fn claude_installed() -> bool {
+    windows_registry::CLASSES_ROOT
+        .open(r"claude\shell\open\command")
+        .is_ok()
+}
+
 /// One keyboard event as the hook sees it. `win`/`shift`: either side held.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyInput {
@@ -59,6 +83,24 @@ mod tests {
             win,
             shift,
         }
+    }
+
+    #[test]
+    fn setting_defaults_on_then_sticks() {
+        let name = "Liberty4NCTray_TestCopilot";
+        let key = crate::win::autostart::marker_key(name);
+        let _ = windows_registry::CURRENT_USER.remove_tree(&key);
+        assert!(is_enabled(name));
+        set_enabled(name, false).unwrap();
+        assert!(!is_enabled(name));
+        set_enabled(name, true).unwrap();
+        assert!(is_enabled(name));
+        windows_registry::CURRENT_USER.remove_tree(&key).unwrap();
+    }
+
+    #[test]
+    fn claude_detection_does_not_panic() {
+        let _ = claude_installed();
     }
 
     #[test]
