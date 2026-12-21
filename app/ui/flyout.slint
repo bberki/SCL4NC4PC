@@ -21,7 +21,6 @@ global Glyph {
     out property <string> ear: "\u{F270}";
     out property <string> settings: "\u{E713}";
     out property <string> bluetooth: "\u{E702}";
-    out property <[string]> volume: ["\u{E74F}", "\u{E993}", "\u{E994}", "\u{E995}"];
     // Battery0..9 then Battery10; charging likewise.
     out property <[string]> battery: [
         "\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}",
@@ -37,6 +36,39 @@ component Icon inherits Text {
     font-size: 16px;
     horizontal-alignment: center;
     vertical-alignment: center;
+}
+
+// One shape of the earbuds icon, on a 32×32 grid.
+component IconPart inherits Path {
+    in property <bool> on: true;
+    width: 100%;
+    height: 100%;
+    viewbox-width: 32;
+    viewbox-height: 32;
+    opacity: on ? 1 : 0.4;
+}
+
+// Two earbuds above their case, as in the tray (src/tray.rs). A bud that is not connected is faded.
+component EarbudsIcon inherits Rectangle {
+    in property <bool> left-on;
+    in property <bool> right-on;
+    in property <color> ink;
+
+    IconPart {
+        on: left-on;
+        fill: root.ink;
+        commands: "M4.4 5.8 A5 5 0 1 1 14.4 5.8 A5 5 0 1 1 4.4 5.8 Z M11.4 3 L13.2 3 A1.2 1.2 0 0 1 14.4 4.2 L14.4 13.4 A1.2 1.2 0 0 1 13.2 14.6 L11.4 14.6 A1.2 1.2 0 0 1 10.2 13.4 L10.2 4.2 A1.2 1.2 0 0 1 11.4 3 Z";
+    }
+    IconPart {
+        on: right-on;
+        fill: root.ink;
+        commands: "M17.6 5.8 A5 5 0 1 1 27.6 5.8 A5 5 0 1 1 17.6 5.8 Z M18.8 3 L20.6 3 A1.2 1.2 0 0 1 21.8 4.2 L21.8 13.4 A1.2 1.2 0 0 1 20.6 14.6 L18.8 14.6 A1.2 1.2 0 0 1 17.6 13.4 L17.6 4.2 A1.2 1.2 0 0 1 18.8 3 Z";
+    }
+    IconPart {
+        fill: root.ink;
+        fill-rule: evenodd; // cuts out the latch
+        commands: "M1 16.5 L31 16.5 C31 29.9 29.9 31 16 31 C2.1 31 1 29.9 1 16.5 Z M13.1 20.4 L18.9 20.4 A2.3 2.3 0 0 1 18.9 25 L13.1 25 A2.3 2.3 0 0 1 13.1 20.4 Z";
+    }
 }
 
 component ModePart inherits Rectangle {
@@ -347,12 +379,15 @@ export component Flyout inherits Window {
                 spacing: 12px;
                 height: 64px;
                 opacity: root.live && root.volume-available ? 1 : 0.4;
-                Icon {
-                    width: 24px;
-                    font-size: 18px;
-                    color: pal.text;
-                    text: root.volume == 0 ? Glyph.volume[0] : root.volume < 34 ? Glyph.volume[1]
-                        : root.volume < 67 ? Glyph.volume[2] : Glyph.volume[3];
+                EarbudsIcon {
+                    // No level on either side: the levels have not arrived, so fade neither bud.
+                    property <bool> unknown: root.left-pct < 0 && root.right-pct < 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    left-on: unknown || root.left-pct >= 0;
+                    right-on: unknown || root.right-pct >= 0;
+                    ink: pal.text;
                 }
                 VolumeSlider {
                     y: (parent.height - self.height) / 2;
