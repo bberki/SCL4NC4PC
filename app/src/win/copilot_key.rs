@@ -11,7 +11,8 @@ pub fn is_enabled(app_name: &str) -> bool {
     windows_registry::CURRENT_USER
         .open(crate::win::autostart::marker_key(app_name))
         .and_then(|k| k.get_u32(SETTING))
-        .map_or(true, |v| v != 0)
+        .ok()
+        .is_none_or(|v| v != 0)
 }
 
 pub fn set_enabled(app_name: &str, on: bool) -> anyhow::Result<()> {
@@ -71,6 +72,187 @@ pub fn decide(k: KeyInput, enabled: bool, swallowing: &mut bool) -> Verdict {
     Verdict::Pass
 }
 
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LSHIFT, VK_LWIN, VK_RSHIFT, VK_RWIN,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SW_SHOWNORMAL, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN, WM_USER,
+};
+
+/// An unassigned key, sent after a swallowed press so the lone Win release does not open Start.
+const VK_MASK: u16 = 0xE8;
+
+/// The hook is process-wide (one callback, no context pointer), so its state is too.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Only the hook thread touches it; atomic so it can be a static.
+static SWALLOWING: AtomicBool = AtomicBool::new(false);
+static ON_PRESS: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// The running hook. Dropping it unhooks and ends its thread.
+pub struct Hook {
+    thread_id: u32,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Hook {
+    /// Installs the hook on a new thread with its own message loop, so a busy UI thread can
+    /// never make Windows drop it. `on_press` runs on a fresh thread for each Copilot key press.
+    /// One hook per process: a second `start` fails.
+    pub fn start(active: bool, on_press: impl Fn() + Send + Sync + 'static) -> anyhow::Result<Hook> {
+        ON_PRESS
+            .set(Box::new(on_press))
+            .map_err(|_| anyhow::anyhow!("Copilot key hook already started"))?;
+        ACTIVE.store(active, Ordering::Relaxed);
+        let (tx, rx) = std::sync::mpsc::channel::<anyhow::Result<u32>>();
+        let thread = std::thread::spawn(move || {
+            // SAFETY: plain Win32 calls; the hook is removed on this thread before it ends.
+            unsafe {
+                let mut msg = MSG::default();
+                // Create this thread's message queue before anyone posts WM_QUIT to it.
+                let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+                let module = match GetModuleHandleW(None) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let _ = tx.send(Err(e.into()));
+                        return;
+                    }
+                };
+                let hook = match SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(hook_proc),
+                    Some(HINSTANCE(module.0)),
+                    0,
+                ) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = tx.send(Err(e.into()));
+                        return;
+                    }
+                };
+                let _ = tx.send(Ok(GetCurrentThreadId()));
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                let _ = UnhookWindowsHookEx(hook);
+            }
+        });
+        match rx.recv() {
+            Ok(Ok(thread_id)) => Ok(Hook {
+                thread_id,
+                thread: Some(thread),
+            }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(e)
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err(anyhow::anyhow!("Copilot key hook thread ended"))
+            }
+        }
+    }
+
+    /// Turns the key takeover on or off without removing the hook.
+    pub fn set_active(&self, on: bool) {
+        ACTIVE.store(on, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        // SAFETY: posting to our own hook thread, whose queue exists since before `start` returned.
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn held(vk: VIRTUAL_KEY) -> bool {
+    // SAFETY: reads global key state, no pointers involved.
+    unsafe { GetAsyncKeyState(i32::from(vk.0)) < 0 }
+}
+
+fn key_event(vk: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+/// Runs for every key event in the session; must return fast or Windows drops the hook.
+unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        // SAFETY: for WH_KEYBOARD_LL with code >= 0, lparam points to a KBDLLHOOKSTRUCT.
+        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let k = KeyInput {
+            vk: info.vkCode,
+            down: matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN),
+            injected: (info.flags & LLKHF_INJECTED).0 != 0,
+            win: held(VK_LWIN) || held(VK_RWIN),
+            shift: held(VK_LSHIFT) || held(VK_RSHIFT),
+        };
+        let mut swallowing = SWALLOWING.load(Ordering::Relaxed);
+        let verdict = decide(k, ACTIVE.load(Ordering::Relaxed), &mut swallowing);
+        SWALLOWING.store(swallowing, Ordering::Relaxed);
+        match verdict {
+            Verdict::Pass => {}
+            Verdict::Swallow => return LRESULT(1),
+            Verdict::SwallowAndFire => {
+                let mask = [
+                    key_event(VK_MASK, KEYBD_EVENT_FLAGS(0)),
+                    key_event(VK_MASK, KEYEVENTF_KEYUP),
+                ];
+                // SAFETY: a valid INPUT array and its element size.
+                unsafe { SendInput(&mask, std::mem::size_of::<INPUT>() as i32) };
+                std::thread::spawn(|| {
+                    if let Some(f) = ON_PRESS.get() {
+                        f();
+                    }
+                });
+                return LRESULT(1);
+            }
+        }
+    }
+    // SAFETY: passing the event on unchanged.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Opens Claude through its `claude://` link.
+pub fn open_claude() -> anyhow::Result<()> {
+    // SAFETY: plain shell call with static wide strings.
+    let r = unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::w!("claude://"),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecute reports success as a value above 32.
+    if r.0 as usize <= 32 {
+        anyhow::bail!("ShellExecute claude:// failed ({})", r.0 as usize);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +278,14 @@ mod tests {
         set_enabled(name, true).unwrap();
         assert!(is_enabled(name));
         windows_registry::CURRENT_USER.remove_tree(&key).unwrap();
+    }
+
+    #[test]
+    fn hook_starts_and_stops() {
+        let h = Hook::start(false, || {}).unwrap();
+        h.set_active(true);
+        h.set_active(false);
+        drop(h); // must unhook and join, not hang
     }
 
     #[test]
