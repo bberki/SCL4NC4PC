@@ -1,5 +1,6 @@
 //! Notification-area icon and its menu.
 
+use crate::battery::Batteries;
 use tray_icon::menu::{CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -13,35 +14,84 @@ pub enum TrayEvent {
     Quit,
 }
 
-/// A headphones glyph, `size`×`size` RGBA, drawn in `color` with 4× supersampled edges.
-pub(crate) fn headphones_rgba(size: u32, color: [u8; 4]) -> Vec<u8> {
-    let inside = |x: f32, y: f32| {
-        // Shape defined on a 32×32 grid.
-        let (cx, cy) = (16.0, 16.0);
-        let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-        let band = y <= cy && (10.0..=12.5).contains(&d);
-        let side =
-            (18.0..=22.0).contains(&y) && ((3.5..=6.0).contains(&x) || (26.0..=28.5).contains(&x));
-        let cup =
-            (18.0..=29.0).contains(&y) && ((3.0..=10.0).contains(&x) || (22.0..=29.0).contains(&x));
-        band || side || cup
+/// Which parts of the icon are drawn at full strength; the others are faded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts {
+    left: bool,
+    right: bool,
+    case: bool,
+}
+
+impl Parts {
+    /// No connection: everything faded.
+    pub const OFFLINE: Parts = Parts {
+        left: false,
+        right: false,
+        case: false,
+    };
+
+    /// Connected: a bud without a level (in the case, or out of reach) is faded.
+    pub fn connected(b: &Batteries) -> Parts {
+        // No level on either side means the levels have not arrived, not that both buds are gone.
+        let unknown = b.left.is_none() && b.right.is_none();
+        Parts {
+            left: unknown || b.left.is_some(),
+            right: unknown || b.right.is_some(),
+            case: true,
+        }
+    }
+}
+
+/// Opacity of a faded part.
+const FADED: u8 = 102;
+
+/// Whether (x, y) is inside a rounded rectangle centred at (cx, cy), `hw`/`hh` half its size.
+fn in_rounded_rect((x, y): (f32, f32), (cx, cy): (f32, f32), hw: f32, hh: f32, r: f32) -> bool {
+    let dx = ((x - cx).abs() - (hw - r)).max(0.0);
+    let dy = ((y - cy).abs() - (hh - r)).max(0.0);
+    dx * dx + dy * dy <= r * r
+}
+
+/// Two earbuds above their case, `size`×`size` RGBA, drawn in `rgb` with 4× supersampled edges.
+fn earbuds_rgba(size: u32, rgb: [u8; 3], parts: Parts) -> Vec<u8> {
+    // Shapes defined on a 32×32 grid. Opacity at a point, 0 outside every shape.
+    let opacity = |x: f32, y: f32| {
+        // The bud on the `side` (-1 left, 1 right): a round head with a stem on its inner edge.
+        let bud = |side: f32| {
+            (x - (16.0 + side * 6.6)).powi(2) + (y - 5.8).powi(2) <= 25.0
+                || in_rounded_rect((x, y), (16.0 + side * 3.7, 8.8), 2.1, 5.8, 1.2)
+        };
+        // The lower half of a rounded square, with the latch cut out.
+        let case = y >= 16.5
+            && (x - 16.0).abs().powf(4.2) + (y - 16.0).abs().powf(4.2) <= 15f32.powf(4.2)
+            && !in_rounded_rect((x, y), (16.0, 22.7), 5.2, 2.3, 2.3);
+        let on = if bud(-1.0) {
+            parts.left
+        } else if bud(1.0) {
+            parts.right
+        } else if case {
+            parts.case
+        } else {
+            return 0;
+        };
+        if on { 255 } else { u32::from(FADED) }
     };
     let scale = 32.0 / size as f32;
     let mut out = vec![0u8; (size * size * 4) as usize];
     for py in 0..size {
         for px in 0..size {
-            let mut hits = 0u32;
+            let mut sum = 0u32;
             for sy in 0..4 {
                 for sx in 0..4 {
                     let x = (px as f32 + (sx as f32 + 0.5) / 4.0) * scale;
                     let y = (py as f32 + (sy as f32 + 0.5) / 4.0) * scale;
-                    hits += u32::from(inside(x, y));
+                    sum += opacity(x, y);
                 }
             }
-            if hits > 0 {
+            if sum > 0 {
                 let i = ((py * size + px) * 4) as usize;
-                out[i..i + 3].copy_from_slice(&color[..3]);
-                out[i + 3] = (u32::from(color[3]) * hits / 16) as u8;
+                out[i..i + 3].copy_from_slice(&rgb);
+                out[i + 3] = (sum / 16) as u8;
             }
         }
     }
@@ -55,19 +105,14 @@ fn taskbar_is_light() -> bool {
         .is_ok_and(|v| v == 1)
 }
 
-fn icon(connected: bool) -> anyhow::Result<Icon> {
+fn icon(parts: Parts) -> anyhow::Result<Icon> {
     let rgb = if taskbar_is_light() {
         [0, 0, 0]
     } else {
         [255, 255, 255]
     };
-    let alpha = if connected { 255 } else { 102 };
     const SIZE: u32 = 32;
-    Ok(Icon::from_rgba(
-        headphones_rgba(SIZE, [rgb[0], rgb[1], rgb[2], alpha]),
-        SIZE,
-        SIZE,
-    )?)
+    Ok(Icon::from_rgba(earbuds_rgba(SIZE, rgb, parts), SIZE, SIZE)?)
 }
 
 pub struct Tray {
@@ -103,7 +148,7 @@ impl Tray {
         ])?;
 
         let icon = TrayIconBuilder::new()
-            .with_icon(icon(false)?)
+            .with_icon(icon(Parts::OFFLINE)?)
             .with_tooltip(crate::battery::tooltip(None))
             .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)
@@ -157,8 +202,8 @@ impl Tray {
         let _ = self.icon.set_tooltip(Some(text));
     }
 
-    pub fn set_connected(&self, on: bool) {
-        if let Ok(i) = icon(on) {
+    pub fn set_parts(&self, parts: Parts) {
+        if let Ok(i) = icon(parts) {
             let _ = self.icon.set_icon(Some(i));
         }
     }
@@ -192,22 +237,71 @@ mod tests {
         img[((y * size + x) * 4 + 3) as usize]
     }
 
-    #[test]
-    fn headphones_icon_shape() {
-        let img = headphones_rgba(32, [255, 255, 255, 255]);
-        assert_eq!(img.len(), 32 * 32 * 4);
-        // Headband at the top centre, ear cups low on both sides, empty middle.
-        assert!(alpha(&img, 32, 16, 4) > 0);
-        assert!(alpha(&img, 32, 6, 24) > 0);
-        assert!(alpha(&img, 32, 25, 24) > 0);
-        assert_eq!(alpha(&img, 32, 16, 20), 0);
+    const ALL: Parts = Parts {
+        left: true,
+        right: true,
+        case: true,
+    };
+
+    fn levels(left: Option<u8>, right: Option<u8>) -> Batteries {
+        Batteries {
+            left,
+            right,
+            case: Some(60),
+            ..Default::default()
+        }
     }
 
     #[test]
-    fn headphones_icon_uses_color() {
-        let img = headphones_rgba(32, [10, 20, 30, 100]);
-        let i = ((24 * 32 + 6) * 4) as usize;
-        assert_eq!(&img[i..i + 3], &[10, 20, 30]);
-        assert!(img[i + 3] <= 100);
+    fn icon_shows_two_buds_above_the_case() {
+        let img = earbuds_rgba(32, [255, 255, 255], ALL);
+        assert_eq!(img.len(), 32 * 32 * 4);
+        assert_eq!(alpha(&img, 32, 9, 6), 255); // left bud
+        assert_eq!(alpha(&img, 32, 22, 6), 255); // right bud
+        assert_eq!(alpha(&img, 32, 6, 22), 255); // case
+        assert_eq!(alpha(&img, 32, 16, 8), 0); // gap between the stems
+        assert_eq!(alpha(&img, 32, 9, 15), 0); // gap above the case
+        assert_eq!(alpha(&img, 32, 16, 22), 0); // latch
+    }
+
+    #[test]
+    fn missing_bud_is_faded() {
+        let img = earbuds_rgba(
+            32,
+            [255, 255, 255],
+            Parts {
+                right: false,
+                ..ALL
+            },
+        );
+        assert_eq!(alpha(&img, 32, 9, 6), 255);
+        assert_eq!(alpha(&img, 32, 22, 6), FADED);
+        assert_eq!(alpha(&img, 32, 6, 22), 255);
+    }
+
+    #[test]
+    fn offline_icon_is_faded_everywhere() {
+        let img = earbuds_rgba(32, [10, 20, 30], Parts::OFFLINE);
+        for (x, y) in [(9, 6), (22, 6), (6, 22)] {
+            let i = ((y * 32 + x) * 4) as usize;
+            assert_eq!(&img[i..i + 4], &[10, 20, 30, FADED]);
+        }
+    }
+
+    #[test]
+    fn parts_follow_the_connected_buds() {
+        assert_eq!(Parts::connected(&levels(Some(80), Some(80))), ALL);
+        let left_only = Parts::connected(&levels(Some(80), None));
+        assert_eq!(
+            left_only,
+            Parts {
+                right: false,
+                ..ALL
+            }
+        );
+        let right_only = Parts::connected(&levels(None, Some(0)));
+        assert_eq!(right_only, Parts { left: false, ..ALL });
+        // Connected but no levels yet: nothing says a bud is missing.
+        assert_eq!(Parts::connected(&levels(None, None)), ALL);
     }
 }

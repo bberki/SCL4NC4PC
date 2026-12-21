@@ -12,7 +12,7 @@ use liberty4nc_tray::flyout_window::FlyoutWindow;
 use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
 use liberty4nc_tray::mode::ListeningMode;
 use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
-use liberty4nc_tray::tray::{Tray, TrayEvent};
+use liberty4nc_tray::tray::{Parts, Tray, TrayEvent};
 use liberty4nc_tray::win::single_instance::{self, Acquired};
 use liberty4nc_tray::win::{autostart, copilot_key, toast, volume};
 use slint::ComponentHandle;
@@ -91,15 +91,15 @@ impl App {
             Conn::Connected(snap) => self.show_batteries(&snap.batteries),
             Conn::Paused => {
                 self.tray.set_tooltip(&status_tooltip("Connection paused"));
-                self.tray.set_connected(false);
+                self.tray.set_parts(Parts::OFFLINE);
             }
             Conn::BluetoothOff => {
                 self.tray.set_tooltip(&status_tooltip("Bluetooth is off"));
-                self.tray.set_connected(false);
+                self.tray.set_parts(Parts::OFFLINE);
             }
             _ => {
                 self.tray.set_tooltip(&tooltip(None));
-                self.tray.set_connected(false);
+                self.tray.set_parts(Parts::OFFLINE);
             }
         }
         *self.state.borrow_mut() = s;
@@ -113,7 +113,7 @@ impl App {
         self.ui.set_left_charging(b.left_charging);
         self.ui.set_right_charging(b.right_charging);
         self.tray.set_tooltip(&tooltip(Some(b)));
-        self.tray.set_connected(true);
+        self.tray.set_parts(Parts::connected(b));
         let mut n = self.notifier.borrow_mut();
         for (side, level, charging) in [
             (Side::Left, b.left, b.left_charging),
@@ -402,7 +402,6 @@ fn run_demo() -> anyhow::Result<()> {
     let tray = Rc::new(Tray::new(false, false, true, |e| {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
-    tray.set_connected(true);
     tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
     DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
@@ -438,6 +437,16 @@ fn run_demo() -> anyhow::Result<()> {
     if args.iter().any(|a| a == "--in-case") {
         ui.set_left_pct(-1);
     }
+    let level = |pct: i32| u8::try_from(pct).ok();
+    tray.set_parts(if ui.get_state() == 0 {
+        Parts::connected(&Batteries {
+            left: level(ui.get_left_pct()),
+            right: level(ui.get_right_pct()),
+            ..Default::default()
+        })
+    } else {
+        Parts::OFFLINE
+    });
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
