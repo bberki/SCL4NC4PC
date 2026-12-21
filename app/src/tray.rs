@@ -9,6 +9,7 @@ pub enum TrayEvent {
     MoreSettings,
     TogglePause,
     ToggleAutostart,
+    ToggleCopilotKey,
     Quit,
 }
 
@@ -74,6 +75,7 @@ pub struct Tray {
     menu: Menu,
     pause: CheckMenuItem,
     autostart: CheckMenuItem,
+    copilot: CheckMenuItem,
 }
 
 impl Tray {
@@ -81,18 +83,21 @@ impl Tray {
     /// `sink` receives every tray and menu event, on whatever thread Windows delivers it.
     pub fn new(
         autostart_on: bool,
+        copilot_on: bool,
         more_settings_available: bool,
         sink: impl Fn(TrayEvent) + Send + Sync + 'static,
     ) -> anyhow::Result<Tray> {
         let more = MenuItem::new("More settings", more_settings_available, None);
         let pause = CheckMenuItem::new("Pause connection", true, false, None);
         let autostart = CheckMenuItem::new("Start with Windows", true, autostart_on, None);
+        let copilot = CheckMenuItem::new("Copilot key opens Claude", true, copilot_on, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
         menu.append_items(&[
             &more,
             &pause,
             &autostart,
+            &copilot,
             &PredefinedMenuItem::separator(),
             &quit,
         ])?;
@@ -116,10 +121,11 @@ impl Tray {
                 tray_sink(TrayEvent::Toggle);
             }
         }));
-        let (more_id, pause_id, autostart_id, quit_id) = (
+        let (more_id, pause_id, autostart_id, copilot_id, quit_id) = (
             more.id().clone(),
             pause.id().clone(),
             autostart.id().clone(),
+            copilot.id().clone(),
             quit.id().clone(),
         );
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
@@ -129,6 +135,8 @@ impl Tray {
                 TrayEvent::TogglePause
             } else if e.id == autostart_id {
                 TrayEvent::ToggleAutostart
+            } else if e.id == copilot_id {
+                TrayEvent::ToggleCopilotKey
             } else if e.id == quit_id {
                 TrayEvent::Quit
             } else {
@@ -141,6 +149,7 @@ impl Tray {
             menu,
             pause,
             autostart,
+            copilot,
         })
     }
 
@@ -160,6 +169,10 @@ impl Tray {
 
     pub fn set_autostart_checked(&self, on: bool) {
         self.autostart.set_checked(on);
+    }
+
+    pub fn set_copilot_checked(&self, on: bool) {
+        self.copilot.set_checked(on);
     }
 
     /// Shows the same menu at the cursor, owned by `hwnd` (the flyout's window).

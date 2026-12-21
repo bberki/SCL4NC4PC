@@ -29,6 +29,8 @@ earbuds' protocol.
   connection is paused.
 - **Start with Windows**: on by default, toggle it from the tray menu. Only one copy runs; starting
   it again opens the flyout.
+- **Copilot key opens Claude**: the Copilot key launches Claude instead of Copilot (toggle in the
+  tray menu; needs the Claude app). Not caught while an app running as administrator is focused.
 
 ## Screenshots
 

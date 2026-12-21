@@ -1,6 +1,7 @@
 //! Windows-specific services.
 pub mod autostart;
 pub mod bluetooth;
+pub mod copilot_key;
 pub mod reconnect;
 pub mod single_instance;
 pub mod theme;
