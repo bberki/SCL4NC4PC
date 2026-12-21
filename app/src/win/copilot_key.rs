@@ -22,11 +22,25 @@ pub fn set_enabled(app_name: &str, on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether something handles `claude://` (the Claude app is installed).
+/// Whether something handles `claude://` (the Claude app is installed). Asks Windows' own link
+/// lookup: Claude is a packaged (MSIX) app, so its link is not under HKCR outside its package.
 pub fn claude_installed() -> bool {
-    windows_registry::CLASSES_ROOT
-        .open(r"claude\shell\open\command")
-        .is_ok()
+    use windows::Win32::UI::Shell::{
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
+    };
+    let mut len = 0u32;
+    // SAFETY: no output buffer, only its required length is written to `len`.
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            windows::core::w!("claude"),
+            None,
+            None,
+            &mut len,
+        )
+    };
+    hr.is_ok()
 }
 
 /// One keyboard event as the hook sees it. `win`/`shift`: either side held.
@@ -299,6 +313,14 @@ mod tests {
     #[test]
     fn claude_detection_does_not_panic() {
         let _ = claude_installed();
+    }
+
+    /// Needs the Claude app installed, and must run outside Claude's own package (from a normal
+    /// terminal): inside it, Windows shows the package's registry and every check looks fine.
+    #[test]
+    #[ignore = "needs the Claude app; run from a normal terminal"]
+    fn claude_found_when_installed() {
+        assert!(claude_installed());
     }
 
     #[test]
