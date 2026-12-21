@@ -16,9 +16,6 @@ struct Palette {
 }
 
 global Glyph {
-    out property <string> headphones: "\u{E7F6}";
-    out property <string> note: "\u{E8D6}";
-    out property <string> ear: "\u{F270}";
     out property <string> settings: "\u{E713}";
     out property <string> bluetooth: "\u{E702}";
     // Battery0..9 then Battery10; charging likewise.
@@ -71,8 +68,45 @@ component EarbudsIcon inherits Rectangle {
     }
 }
 
+// Listening modes on a 28×28 grid: the same earbud each time, only what surrounds it changes.
+component ModeIcon inherits Rectangle {
+    in property <int> mode; // 0 noise cancelling, 1 normal, 2 transparency
+    in property <color> ink;
+
+    width: 28px;
+    height: 28px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 28;
+        viewbox-height: 28;
+        fill: root.ink;
+        commands: "M9.7 11.3 A4 4 0 1 1 17.7 11.3 A4 4 0 1 1 9.7 11.3 Z M14.7 8.3 L17.1 8.3 A1.2 1.2 0 0 1 18.3 9.5 L18.3 19.5 A1.2 1.2 0 0 1 17.1 20.7 L15.9 20.7 A1.2 1.2 0 0 1 14.7 19.5 L14.7 8.3 Z";
+    }
+    // Noise cancelling: a wall around the listener.
+    if mode == 0: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 28;
+        viewbox-height: 28;
+        stroke: root.ink;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        commands: "M6.49 23.61 A12.2 12.2 0 1 1 21.51 23.61";
+    }
+    // Transparency: the wall lets sound through.
+    if mode == 2: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 28;
+        viewbox-height: 28;
+        fill: root.ink;
+        commands: "M4.22 22.63 A1.15 1.15 0 1 1 6.52 22.63 A1.15 1.15 0 1 1 4.22 22.63 Z M0.88 16.38 A1.15 1.15 0 1 1 3.18 16.38 A1.15 1.15 0 1 1 0.88 16.38 Z M1.58 9.33 A1.15 1.15 0 1 1 3.88 9.33 A1.15 1.15 0 1 1 1.58 9.33 Z M6.07 3.86 A1.15 1.15 0 1 1 8.37 3.86 A1.15 1.15 0 1 1 6.07 3.86 Z M12.85 1.80 A1.15 1.15 0 1 1 15.15 1.80 A1.15 1.15 0 1 1 12.85 1.80 Z M19.63 3.86 A1.15 1.15 0 1 1 21.93 3.86 A1.15 1.15 0 1 1 19.63 3.86 Z M24.12 9.33 A1.15 1.15 0 1 1 26.42 9.33 A1.15 1.15 0 1 1 24.12 9.33 Z M24.82 16.38 A1.15 1.15 0 1 1 27.12 16.38 A1.15 1.15 0 1 1 24.82 16.38 Z M21.48 22.63 A1.15 1.15 0 1 1 23.78 22.63 A1.15 1.15 0 1 1 21.48 22.63 Z";
+    }
+}
+
 component ModePart inherits Rectangle {
-    in property <string> glyph;
+    in property <int> mode;
     in property <bool> selected;
     in property <bool> enabled;
     in property <bool> first;
@@ -90,10 +124,9 @@ component ModePart inherits Rectangle {
         background: pal.border;
     }
 
-    Icon {
-        text: glyph;
-        font-size: 18px;
-        color: selected ? pal.on-accent : pal.text;
+    ModeIcon {
+        mode: root.mode;
+        ink: selected ? pal.on-accent : pal.text;
     }
 
     touch := TouchArea {
@@ -341,8 +374,8 @@ export component Flyout inherits Window {
                     clip: true;
                     HorizontalLayout {
                         padding: 1px;
-                        for g[i] in [Glyph.headphones, Glyph.note, Glyph.ear]: ModePart {
-                            glyph: g;
+                        for i in 3: ModePart {
+                            mode: i;
                             first: i == 0;
                             selected: root.live && root.mode-index == i;
                             enabled: root.live;
@@ -358,7 +391,7 @@ export component Flyout inherits Window {
                     }
                 }
                 HorizontalLayout {
-                    for label[i] in ["Noise cancelling", "Normal", "Transparency"]: Rectangle {
+                    for label[i] in ["Noise Cancelling", "Normal", "Transparency"]: Rectangle {
                         horizontal-stretch: 1;
                         height: 16px;
                         Text {

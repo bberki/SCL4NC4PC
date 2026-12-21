@@ -13,7 +13,7 @@ earbuds' protocol.
 
 ## Features
 
-- **Listening mode**: Noise cancelling, Normal and Transparency in one segmented control.
+- **Listening mode**: Noise Cancelling, Normal and Transparency in one segmented control.
 - **Volume**: drives the earbuds' own Windows audio endpoint, even when another device is the
   default output.
 - **Battery**: left, right and case levels in the footer and the tray tooltip, with charging state.
