@@ -27,6 +27,8 @@ earbuds' protocol.
 - **Pause connection**: lets go of the earbuds so the phone app can connect, then Resume.
 - **Clear status**: shows when Bluetooth is off, when a bud is in the closed case, and when the
   connection is paused.
+- **Tray icon**: two earbuds above their case. A bud that is not connected is faded; the whole icon
+  is faded when there is no connection.
 - **Start with Windows**: on by default, toggle it from the tray menu. Only one copy runs; starting
   it again opens the flyout.
 
