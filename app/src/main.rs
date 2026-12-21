@@ -14,7 +14,7 @@ use liberty4nc_tray::mode::ListeningMode;
 use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
 use liberty4nc_tray::tray::{Tray, TrayEvent};
 use liberty4nc_tray::win::single_instance::{self, Acquired};
-use liberty4nc_tray::win::{autostart, toast, volume};
+use liberty4nc_tray::win::{autostart, copilot_key, toast, volume};
 use slint::ComponentHandle;
 
 const AUTOSTART_NAME: &str = "Liberty4NCTray";
@@ -56,6 +56,8 @@ struct App {
     /// "Pause connection" is checked: stay off the earbuds until the user resumes.
     user_paused: Cell<bool>,
     gui: Option<PathBuf>,
+    /// Copilot key → Claude. `None` if the hook could not be installed.
+    copilot: Option<copilot_key::Hook>,
 }
 
 thread_local! {
@@ -191,6 +193,17 @@ impl App {
                 self.tray
                     .set_autostart_checked(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false));
             }
+            TrayEvent::ToggleCopilotKey => {
+                let on = !copilot_key::is_enabled(AUTOSTART_NAME);
+                if let Err(e) = copilot_key::set_enabled(AUTOSTART_NAME, on) {
+                    eprintln!("copilot key setting: {e}");
+                }
+                let on = copilot_key::is_enabled(AUTOSTART_NAME);
+                if let Some(h) = &self.copilot {
+                    h.set_active(on && copilot_key::claude_installed());
+                }
+                self.tray.set_copilot_checked(on);
+            }
             TrayEvent::Quit => {
                 let _ = slint::quit_event_loop();
             }
@@ -283,8 +296,25 @@ fn run() -> anyhow::Result<()> {
     ui.set_state(1);
     let flyout = FlyoutWindow::new(ui.clone_strong());
     let gui = openscq30_gui();
+    let copilot_on = copilot_key::is_enabled(AUTOSTART_NAME);
+    let copilot = copilot_key::Hook::start(copilot_on && copilot_key::claude_installed(), || {
+        if let Err(e) = copilot_key::open_claude() {
+            eprintln!("open Claude: {e}");
+            post(|_| {
+                if let Err(e) = toast::show(
+                    "Couldn't open Claude",
+                    "Make sure the Claude app is installed.",
+                ) {
+                    eprintln!("toast: {e}");
+                }
+            });
+        }
+    })
+    .inspect_err(|e| eprintln!("copilot key hook: {e}"))
+    .ok();
     let tray = Tray::new(
         autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false),
+        copilot_on,
         gui.is_some(),
         |e| {
             post(move |app| app.on_tray(e));
@@ -304,6 +334,7 @@ fn run() -> anyhow::Result<()> {
         mode_seq: Cell::new(0),
         user_paused: Cell::new(false),
         gui,
+        copilot,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
     if let Some(i) = &instance {
@@ -368,7 +399,7 @@ fn run_demo() -> anyhow::Result<()> {
     ui.set_case_pct(60);
     ui.set_volume(45);
     let flyout = FlyoutWindow::new(ui.clone_strong());
-    let tray = Rc::new(Tray::new(false, true, |e| {
+    let tray = Rc::new(Tray::new(false, false, true, |e| {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
     tray.set_connected(true);
@@ -431,6 +462,7 @@ fn on_demo_tray(e: TrayEvent) {
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });
                 ui.set_case_pct(if ui.get_case_pct() == 60 { -1 } else { 60 });
             }
+            TrayEvent::ToggleCopilotKey => {}
             TrayEvent::Quit => {
                 let _ = slint::quit_event_loop();
             }

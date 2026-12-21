@@ -107,7 +107,10 @@ impl Hook {
     /// Installs the hook on a new thread with its own message loop, so a busy UI thread can
     /// never make Windows drop it. `on_press` runs on a fresh thread for each Copilot key press.
     /// One hook per process: a second `start` fails.
-    pub fn start(active: bool, on_press: impl Fn() + Send + Sync + 'static) -> anyhow::Result<Hook> {
+    pub fn start(
+        active: bool,
+        on_press: impl Fn() + Send + Sync + 'static,
+    ) -> anyhow::Result<Hook> {
         ON_PRESS
             .set(Box::new(on_press))
             .map_err(|_| anyhow::anyhow!("Copilot key hook already started"))?;
@@ -366,7 +369,10 @@ mod tests {
     #[test]
     fn other_keys_pass() {
         let mut s = false;
-        assert_eq!(decide(key(0x41, true, true, true), true, &mut s), Verdict::Pass);
+        assert_eq!(
+            decide(key(0x41, true, true, true), true, &mut s),
+            Verdict::Pass
+        );
     }
 
     #[test]
