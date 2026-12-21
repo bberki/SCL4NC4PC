@@ -200,7 +200,7 @@ impl App {
                 }
                 let on = copilot_key::is_enabled(AUTOSTART_NAME);
                 if let Some(h) = &self.copilot {
-                    h.set_active(on && copilot_key::claude_installed());
+                    h.set_active(on);
                 }
                 self.tray.set_copilot_checked(on);
             }
@@ -297,7 +297,7 @@ fn run() -> anyhow::Result<()> {
     let flyout = FlyoutWindow::new(ui.clone_strong());
     let gui = openscq30_gui();
     let copilot_on = copilot_key::is_enabled(AUTOSTART_NAME);
-    let copilot = copilot_key::Hook::start(copilot_on && copilot_key::claude_installed(), || {
+    let copilot = copilot_key::Hook::start(copilot_on, || {
         if let Err(e) = copilot_key::open_claude() {
             eprintln!("open Claude: {e}");
             post(|_| {

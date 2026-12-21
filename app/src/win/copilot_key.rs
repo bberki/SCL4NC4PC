@@ -51,7 +51,8 @@ pub enum Verdict {
 
 /// Decides what to do with one event. `swallowing` is true between a swallowed F23 down and its
 /// up, so the up (and any auto-repeats) are swallowed too, whatever the modifiers or `enabled` say.
-pub fn decide(k: KeyInput, enabled: bool, swallowing: &mut bool) -> Verdict {
+/// `enabled` is asked only for a fresh Win+Shift+F23 press, so it may be slowish (a registry read).
+pub fn decide(k: KeyInput, enabled: impl FnOnce() -> bool, swallowing: &mut bool) -> Verdict {
     if k.injected || k.vk != VK_F23 {
         return Verdict::Pass;
     }
@@ -65,7 +66,7 @@ pub fn decide(k: KeyInput, enabled: bool, swallowing: &mut bool) -> Verdict {
     if *swallowing {
         return Verdict::Swallow;
     }
-    if enabled && k.win && k.shift {
+    if k.win && k.shift && enabled() {
         *swallowing = true;
         return Verdict::SwallowAndFire;
     }
@@ -211,7 +212,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             shift: held(VK_LSHIFT) || held(VK_RSHIFT),
         };
         let mut swallowing = SWALLOWING.load(Ordering::Relaxed);
-        let verdict = decide(k, ACTIVE.load(Ordering::Relaxed), &mut swallowing);
+        // Claude is looked up on each press, so installing it later needs no restart.
+        let enabled = || ACTIVE.load(Ordering::Relaxed) && claude_installed();
+        let verdict = decide(k, enabled, &mut swallowing);
         SWALLOWING.store(swallowing, Ordering::Relaxed);
         match verdict {
             Verdict::Pass => {}
@@ -223,7 +226,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                 ];
                 // SAFETY: a valid INPUT array and its element size.
                 unsafe { SendInput(&mask, std::mem::size_of::<INPUT>() as i32) };
-                std::thread::spawn(|| {
+                // A panic here would abort the app (it is an extern "system" callback): if no
+                // thread can be made, skip this press instead.
+                let _ = std::thread::Builder::new().spawn(|| {
                     if let Some(f) = ON_PRESS.get() {
                         f();
                     }
@@ -300,7 +305,7 @@ mod tests {
     fn copilot_down_fires() {
         let mut s = false;
         assert_eq!(
-            decide(key(VK_F23, true, true, true), true, &mut s),
+            decide(key(VK_F23, true, true, true), || true, &mut s),
             Verdict::SwallowAndFire
         );
         assert!(s);
@@ -309,9 +314,9 @@ mod tests {
     #[test]
     fn copilot_up_swallowed() {
         let mut s = false;
-        decide(key(VK_F23, true, true, true), true, &mut s);
+        decide(key(VK_F23, true, true, true), || true, &mut s);
         assert_eq!(
-            decide(key(VK_F23, false, true, true), true, &mut s),
+            decide(key(VK_F23, false, true, true), || true, &mut s),
             Verdict::Swallow
         );
         assert!(!s);
@@ -321,15 +326,15 @@ mod tests {
     fn repeat_fires_once() {
         let mut s = false;
         assert_eq!(
-            decide(key(VK_F23, true, true, true), true, &mut s),
+            decide(key(VK_F23, true, true, true), || true, &mut s),
             Verdict::SwallowAndFire
         );
         assert_eq!(
-            decide(key(VK_F23, true, true, true), true, &mut s),
+            decide(key(VK_F23, true, true, true), || true, &mut s),
             Verdict::Swallow
         );
         assert_eq!(
-            decide(key(VK_F23, false, true, true), true, &mut s),
+            decide(key(VK_F23, false, true, true), || true, &mut s),
             Verdict::Swallow
         );
     }
@@ -337,9 +342,9 @@ mod tests {
     #[test]
     fn up_swallowed_without_modifiers() {
         let mut s = false;
-        decide(key(VK_F23, true, true, true), true, &mut s);
+        decide(key(VK_F23, true, true, true), || true, &mut s);
         assert_eq!(
-            decide(key(VK_F23, false, false, false), true, &mut s),
+            decide(key(VK_F23, false, false, false), || true, &mut s),
             Verdict::Swallow
         );
     }
@@ -347,9 +352,9 @@ mod tests {
     #[test]
     fn up_swallowed_after_disable() {
         let mut s = false;
-        decide(key(VK_F23, true, true, true), true, &mut s);
+        decide(key(VK_F23, true, true, true), || true, &mut s);
         assert_eq!(
-            decide(key(VK_F23, false, true, true), false, &mut s),
+            decide(key(VK_F23, false, true, true), || false, &mut s),
             Verdict::Swallow
         );
     }
@@ -359,7 +364,7 @@ mod tests {
         let mut s = false;
         for (win, shift) in [(false, false), (true, false), (false, true)] {
             assert_eq!(
-                decide(key(VK_F23, true, win, shift), true, &mut s),
+                decide(key(VK_F23, true, win, shift), || true, &mut s),
                 Verdict::Pass
             );
         }
@@ -370,7 +375,7 @@ mod tests {
     fn other_keys_pass() {
         let mut s = false;
         assert_eq!(
-            decide(key(0x41, true, true, true), true, &mut s),
+            decide(key(0x41, true, true, true), || true, &mut s),
             Verdict::Pass
         );
     }
@@ -379,7 +384,7 @@ mod tests {
     fn disabled_passes() {
         let mut s = false;
         assert_eq!(
-            decide(key(VK_F23, true, true, true), false, &mut s),
+            decide(key(VK_F23, true, true, true), || false, &mut s),
             Verdict::Pass
         );
         assert!(!s);
@@ -392,14 +397,32 @@ mod tests {
             injected: true,
             ..key(VK_F23, true, true, true)
         };
-        assert_eq!(decide(k, true, &mut s), Verdict::Pass);
+        assert_eq!(decide(k, || true, &mut s), Verdict::Pass);
+    }
+
+    #[test]
+    fn enabled_checked_only_for_a_copilot_press() {
+        let mut s = false;
+        let never = || -> bool { panic!("enabled checked for a non-Copilot event") };
+        assert_eq!(
+            decide(key(0x41, true, true, true), never, &mut s),
+            Verdict::Pass
+        );
+        assert_eq!(
+            decide(key(VK_F23, true, false, false), never, &mut s),
+            Verdict::Pass
+        );
+        assert_eq!(
+            decide(key(VK_F23, false, true, true), never, &mut s),
+            Verdict::Pass
+        );
     }
 
     #[test]
     fn stray_up_passes() {
         let mut s = false;
         assert_eq!(
-            decide(key(VK_F23, false, true, true), true, &mut s),
+            decide(key(VK_F23, false, true, true), || true, &mut s),
             Verdict::Pass
         );
     }
