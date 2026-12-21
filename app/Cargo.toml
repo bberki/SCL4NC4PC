@@ -12,6 +12,11 @@ publish = false
 name = "liberty4nc-tray"
 path = "src/main.rs"
 
+[features]
+default = ["copilot-key"]
+# The tray option "Copilot key opens Claude" and its keyboard hook.
+copilot-key = []
+
 [dependencies]
 openscq30-lib = { path = "../OpenSCQ30/lib" }
 slint = { version = "1.19", features = ["unstable-winit-030", "raw-window-handle-06"] }

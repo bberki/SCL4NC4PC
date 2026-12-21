@@ -13,8 +13,10 @@ use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
 use liberty4nc_tray::mode::ListeningMode;
 use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
 use liberty4nc_tray::tray::{Parts, Tray, TrayEvent};
+#[cfg(feature = "copilot-key")]
+use liberty4nc_tray::win::copilot_key;
 use liberty4nc_tray::win::single_instance::{self, Acquired};
-use liberty4nc_tray::win::{autostart, copilot_key, toast, volume};
+use liberty4nc_tray::win::{autostart, toast, volume};
 use slint::ComponentHandle;
 
 const AUTOSTART_NAME: &str = "Liberty4NCTray";
@@ -57,6 +59,7 @@ struct App {
     user_paused: Cell<bool>,
     gui: Option<PathBuf>,
     /// Copilot key → Claude. `None` if the hook could not be installed.
+    #[cfg(feature = "copilot-key")]
     copilot: Option<copilot_key::Hook>,
 }
 
@@ -193,6 +196,7 @@ impl App {
                 self.tray
                     .set_autostart_checked(autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false));
             }
+            #[cfg(feature = "copilot-key")]
             TrayEvent::ToggleCopilotKey => {
                 let on = !copilot_key::is_enabled(AUTOSTART_NAME);
                 if let Err(e) = copilot_key::set_enabled(AUTOSTART_NAME, on) {
@@ -255,6 +259,28 @@ impl App {
     }
 }
 
+/// Starts the Copilot key hook and shows the option's state in the tray menu.
+#[cfg(feature = "copilot-key")]
+fn start_copilot_key(tray: &Tray) -> Option<copilot_key::Hook> {
+    let on = copilot_key::is_enabled(AUTOSTART_NAME);
+    tray.set_copilot_checked(on);
+    copilot_key::Hook::start(on, || {
+        if let Err(e) = copilot_key::open_claude() {
+            eprintln!("open Claude: {e}");
+            post(|_| {
+                if let Err(e) = toast::show(
+                    "Couldn't open Claude",
+                    "Make sure the Claude app is installed.",
+                ) {
+                    eprintln!("toast: {e}");
+                }
+            });
+        }
+    })
+    .inspect_err(|e| eprintln!("copilot key hook: {e}"))
+    .ok()
+}
+
 fn run() -> anyhow::Result<()> {
     // One copy only: a second start opens the running copy's flyout and exits.
     let instance = match single_instance::acquire(INSTANCE_NAME) {
@@ -296,30 +322,15 @@ fn run() -> anyhow::Result<()> {
     ui.set_state(1);
     let flyout = FlyoutWindow::new(ui.clone_strong());
     let gui = openscq30_gui();
-    let copilot_on = copilot_key::is_enabled(AUTOSTART_NAME);
-    let copilot = copilot_key::Hook::start(copilot_on, || {
-        if let Err(e) = copilot_key::open_claude() {
-            eprintln!("open Claude: {e}");
-            post(|_| {
-                if let Err(e) = toast::show(
-                    "Couldn't open Claude",
-                    "Make sure the Claude app is installed.",
-                ) {
-                    eprintln!("toast: {e}");
-                }
-            });
-        }
-    })
-    .inspect_err(|e| eprintln!("copilot key hook: {e}"))
-    .ok();
     let tray = Tray::new(
         autostart::is_enabled(AUTOSTART_NAME).unwrap_or(false),
-        copilot_on,
         gui.is_some(),
         |e| {
             post(move |app| app.on_tray(e));
         },
     )?;
+    #[cfg(feature = "copilot-key")]
+    let copilot = start_copilot_key(&tray);
     let controller = Controller::start(rt.handle(), |e| post(move |app| app.apply(&e)));
 
     let app = Rc::new(App {
@@ -334,6 +345,7 @@ fn run() -> anyhow::Result<()> {
         mode_seq: Cell::new(0),
         user_paused: Cell::new(false),
         gui,
+        #[cfg(feature = "copilot-key")]
         copilot,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
@@ -399,7 +411,7 @@ fn run_demo() -> anyhow::Result<()> {
     ui.set_case_pct(60);
     ui.set_volume(45);
     let flyout = FlyoutWindow::new(ui.clone_strong());
-    let tray = Rc::new(Tray::new(false, false, true, |e| {
+    let tray = Rc::new(Tray::new(false, true, |e| {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
     tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
@@ -471,6 +483,7 @@ fn on_demo_tray(e: TrayEvent) {
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });
                 ui.set_case_pct(if ui.get_case_pct() == 60 { -1 } else { 60 });
             }
+            #[cfg(feature = "copilot-key")]
             TrayEvent::ToggleCopilotKey => {}
             TrayEvent::Quit => {
                 let _ = slint::quit_event_loop();

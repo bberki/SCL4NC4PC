@@ -52,6 +52,7 @@ earbuds' protocol.
 ## Install
 
 Download `liberty4nc-tray.exe` from the releases page and run it, or build it yourself (below).
+`liberty4nc-tray-no-copilot-key.exe` is the same app without the "Copilot key opens Claude" option.
 To use **More settings**, put `openscq30-gui.exe` from
 [OpenSCQ30's releases](https://github.com/Oppzippy/OpenSCQ30/releases) in the same folder.
 
@@ -67,6 +68,7 @@ cargo build --manifest-path app/Cargo.toml --release
 
 The exe is at `app\target\release\liberty4nc-tray.exe`. Run it with `--demo` to see the flyout with
 sample data and no earbuds (`--light`, `--state <n>` and `--in-case` pick what it shows).
+Add `--no-default-features` to build without the Copilot key option.
 
 ```powershell
 cargo test --manifest-path app/Cargo.toml
