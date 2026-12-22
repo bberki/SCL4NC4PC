@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use liberty4nc_tray::Flyout;
-use liberty4nc_tray::battery::{Batteries, Battery, status_tooltip, tooltip};
+use liberty4nc_tray::battery::{Batteries, Battery, tooltip};
 use liberty4nc_tray::controller::{Command, Controller};
 use liberty4nc_tray::flyout_window::FlyoutWindow;
 use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
@@ -110,17 +110,15 @@ impl App {
         match &s.conn {
             Conn::Connected(snap) => self.show_battery(s.model, &snap.battery),
             Conn::Paused => {
-                self.tray
-                    .set_tooltip(&status_tooltip(s.model, "Connection paused"));
+                self.tray.set_tooltip("Connection paused");
                 self.tray.set_icon(s.model, Parts::OFFLINE);
             }
             Conn::BluetoothOff => {
-                self.tray
-                    .set_tooltip(&status_tooltip(s.model, "Bluetooth is off"));
+                self.tray.set_tooltip("Bluetooth is off");
                 self.tray.set_icon(s.model, Parts::OFFLINE);
             }
             _ => {
-                self.tray.set_tooltip(&tooltip(s.model, None));
+                self.tray.set_tooltip(&tooltip(None));
                 self.tray.set_icon(s.model, Parts::OFFLINE);
             }
         }
@@ -130,7 +128,7 @@ impl App {
 
     fn show_battery(&self, model: Model, battery: &Battery) {
         set_battery(&self.ui, battery);
-        self.tray.set_tooltip(&tooltip(model, Some(battery)));
+        self.tray.set_tooltip(&tooltip(Some(battery)));
         self.tray.set_icon(model, Parts::for_battery(battery));
         let levels = match *battery {
             Battery::Buds(b) => vec![
@@ -450,7 +448,7 @@ fn run_demo() -> anyhow::Result<()> {
     let tray = Rc::new(Tray::new(false, true, |e| {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
-    tray.set_tooltip(&tooltip(model, Some(&battery)));
+    tray.set_tooltip(&tooltip(Some(&battery)));
     DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
     let weak = ui.as_weak();

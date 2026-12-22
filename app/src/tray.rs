@@ -190,7 +190,7 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_icon(icon(Model::default(), Parts::OFFLINE)?)
-            .with_tooltip(crate::battery::tooltip(Model::default(), None))
+            .with_tooltip(crate::battery::tooltip(None))
             .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)
             .build()?;

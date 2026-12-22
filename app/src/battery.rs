@@ -1,7 +1,5 @@
 //! Battery values as the headsets report them (0–5 steps) and how they are shown.
 
-use crate::model::Model;
-
 /// Battery state of both earbuds and the case. `None` means unknown (e.g. bud in the case).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Batteries {
@@ -58,28 +56,23 @@ pub fn severity(percent: Option<u8>) -> Severity {
     }
 }
 
-fn pct(p: Option<u8>) -> String {
-    p.map_or_else(|| "—".to_string(), |p| format!("{p}%"))
-}
-
-/// Tray icon tooltip text.
-pub fn tooltip(model: Model, battery: Option<&Battery>) -> String {
-    let name = model.name();
-    match battery {
-        Some(Battery::Single { level, .. }) => format!("{name} — {}", pct(*level)),
-        Some(Battery::Buds(b)) => format!(
-            "{name} — L {} · R {} · Case {}",
-            pct(b.left),
-            pct(b.right),
-            pct(b.case)
-        ),
-        None => status_tooltip(model, "Not connected"),
+/// Tray icon tooltip text. A part without a level (e.g. a bud that is not connected) is left out.
+pub fn tooltip(battery: Option<&Battery>) -> String {
+    let parts = match battery {
+        None => return "Not connected".to_string(),
+        Some(Battery::Single { level, .. }) => vec![("Battery", *level)],
+        Some(Battery::Buds(b)) => vec![("L", b.left), ("R", b.right), ("Case", b.case)],
+    };
+    let known: Vec<String> = parts
+        .into_iter()
+        .filter_map(|(name, level)| Some(format!("{name} {}%", level?)))
+        .collect();
+    if known.is_empty() {
+        // The levels have not arrived yet.
+        "Connected".to_string()
+    } else {
+        known.join(" · ")
     }
-}
-
-/// Tray tooltip for a state without battery levels.
-pub fn status_tooltip(model: Model, status: &str) -> String {
-    format!("{} — {status}", model.name())
 }
 
 /// When the two buds lose their link to each other (one is in the closed case), the host bud keeps
@@ -106,18 +99,6 @@ pub fn drop_detached_side(mut b: Batteries, tws: Option<&str>, host: Option<&str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn status_tooltip_text() {
-        assert_eq!(
-            status_tooltip(Model::Liberty4Nc, "Bluetooth is off"),
-            "Liberty 4 NC \u{2014} Bluetooth is off"
-        );
-        assert_eq!(
-            status_tooltip(Model::Q30, "Connection paused"),
-            "Q30 \u{2014} Connection paused"
-        );
-    }
 
     fn both(l: u8, r: u8) -> Batteries {
         Batteries {
@@ -196,33 +177,23 @@ mod tests {
             case: Some(60),
             ..Default::default()
         };
-        assert_eq!(
-            tooltip(Model::Liberty4Nc, Some(&Battery::Buds(b))),
-            "Liberty 4 NC — L 80% · R 80% · Case 60%"
-        );
+        assert_eq!(tooltip(Some(&Battery::Buds(b))), "L 80% · R 80% · Case 60%");
     }
 
     #[test]
-    fn batteries_missing_side_is_none() {
+    fn tooltip_leaves_out_missing_parts() {
         let b = Batteries {
             left: None,
             right: Some(40),
             case: None,
             ..Default::default()
         };
-        assert_eq!(
-            tooltip(Model::Liberty4Nc, Some(&Battery::Buds(b))),
-            "Liberty 4 NC — L — · R 40% · Case —"
-        );
+        assert_eq!(tooltip(Some(&Battery::Buds(b))), "R 40%");
     }
 
     #[test]
     fn tooltip_disconnected() {
-        assert_eq!(
-            tooltip(Model::Liberty4Nc, None),
-            "Liberty 4 NC — Not connected"
-        );
-        assert_eq!(tooltip(Model::Q30, None), "Q30 — Not connected");
+        assert_eq!(tooltip(None), "Not connected");
     }
 
     #[test]
@@ -231,7 +202,7 @@ mod tests {
             level,
             charging: false,
         };
-        assert_eq!(tooltip(Model::Q30, Some(&b(Some(80)))), "Q30 — 80%");
-        assert_eq!(tooltip(Model::Q30, Some(&b(None))), "Q30 — —");
+        assert_eq!(tooltip(Some(&b(Some(80)))), "Battery 80%");
+        assert_eq!(tooltip(Some(&b(None))), "Connected");
     }
 }

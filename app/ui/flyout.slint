@@ -269,7 +269,7 @@ component BatteryItem inherits HorizontalLayout {
         color: charging ? accent : pct == 0 ? pal.crit : pct > 0 && pct <= 20 ? pal.warn : pal.text;
     }
     Text {
-        text: pct < 0 ? "—" : pct + "%";
+        text: pct < 0 ? "-" : pct + "%";
         font-size: 12px;
         color: pal.text;
         vertical-alignment: center;

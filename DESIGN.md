@@ -76,7 +76,7 @@ Layout for this app, top to bottom:
 
 **Split tile.** Left part toggles, right part (chevron) opens a sub-view. A thin vertical divider separates them, as on the Wi-Fi and Bluetooth tiles in the reference. Use it for the EQ tile (toggle on/off, chevron for presets).
 
-**Battery tile.** Same size as a toggle tile but not clickable. Shows a battery icon and the percentage. Charging shows a small bolt. Disconnected shows an em dash. Below 20% the icon turns warning yellow, below 10% critical.
+**Battery tile.** Same size as a toggle tile but not clickable. Shows a battery icon and the percentage. Charging shows a small bolt. Disconnected shows a hyphen. Below 20% the icon turns warning yellow, below 10% critical.
 
 **Slider.** 4 px track, accent fill, round thumb about 20 px with a darker ring. The thumb grows slightly on hover. Value shown only while dragging (small tooltip).
 
