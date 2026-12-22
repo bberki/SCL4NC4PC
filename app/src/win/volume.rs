@@ -1,4 +1,4 @@
-//! Volume of the Liberty 4 NC audio output (Windows Core Audio).
+//! Volume of the headset's audio output (Windows Core Audio).
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -7,9 +7,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 
-pub fn endpoint_name_matches(friendly: &str) -> bool {
-    super::names_liberty(friendly)
-}
+use crate::model::Model;
 
 pub(crate) fn percent_from_scalar(scalar: f32) -> u8 {
     (scalar.clamp(0.0, 1.0) * 100.0).round() as u8
@@ -19,13 +17,13 @@ pub(crate) fn scalar_from_percent(percent: u8) -> f32 {
     f32::from(percent.min(100)) / 100.0
 }
 
-/// Master volume of the active Liberty 4 NC output. Holds a COM pointer: use it on one thread.
+/// Master volume of the active headset output. Holds a COM pointer: use it on one thread.
 pub struct EndpointVolume {
     inner: IAudioEndpointVolume,
 }
 
-/// The ACTIVE render endpoint named like Liberty 4 NC, if any.
-pub fn find_liberty_endpoint() -> anyhow::Result<Option<EndpointVolume>> {
+/// The ACTIVE render endpoint named like `model`, if any.
+pub fn find_endpoint(model: Model) -> anyhow::Result<Option<EndpointVolume>> {
     super::com_init();
     // SAFETY: COM calls on an initialized thread; interfaces are released by their Drop impls.
     unsafe {
@@ -37,7 +35,7 @@ pub fn find_liberty_endpoint() -> anyhow::Result<Option<EndpointVolume>> {
                 .OpenPropertyStore(STGM_READ)?
                 .GetValue(&PKEY_Device_FriendlyName)?
                 .to_string();
-            if endpoint_name_matches(&name) {
+            if model.matches(&name) {
                 return Ok(Some(EndpointVolume {
                     inner: dev.Activate(CLSCTX_ALL, None)?,
                 }));
@@ -68,15 +66,6 @@ impl EndpointVolume {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn endpoint_name_matching() {
-        assert!(endpoint_name_matches("Headphones (soundcore Liberty 4 NC)"));
-        assert!(endpoint_name_matches(
-            "Kulaklıklar (soundcore Liberty 4 NC)"
-        ));
-        assert!(!endpoint_name_matches("Speakers (Realtek(R) Audio)"));
-    }
 
     #[test]
     fn scalar_conversion() {

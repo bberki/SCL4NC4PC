@@ -1,4 +1,4 @@
-//! Asks the Bluetooth audio driver to reconnect the earbuds (see README, Task 2 spike).
+//! Asks the Bluetooth audio driver to reconnect the headset (see README, Task 2 spike).
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::{
@@ -12,11 +12,12 @@ use windows::Win32::Media::KernelStreaming::{
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 use windows::core::{Interface, PCWSTR};
 
-/// Sends a reconnect request to every render endpoint (any state) whose name contains
-/// `name_contains`. Returns true if at least one request was accepted.
-pub fn request_audio_reconnect(name_contains: &str) -> anyhow::Result<bool> {
+use crate::model::Model;
+
+/// Sends a reconnect request to every render endpoint (any state) whose name matches
+/// `model`. Returns true if at least one request was accepted.
+pub fn request_audio_reconnect(model: Model) -> anyhow::Result<bool> {
     super::com_init();
-    let needle = name_contains.to_lowercase();
     let mut sent = false;
     // SAFETY: COM calls on an initialized thread; interfaces are released by their Drop impls.
     unsafe {
@@ -30,7 +31,7 @@ pub fn request_audio_reconnect(name_contains: &str) -> anyhow::Result<bool> {
             let Ok(name) = store.GetValue(&PKEY_Device_FriendlyName) else {
                 continue;
             };
-            if !name.to_string().to_lowercase().contains(&needle) {
+            if !model.matches(&name.to_string()) {
                 continue;
             }
             sent |= send_reconnect(&en, &dev).is_ok();

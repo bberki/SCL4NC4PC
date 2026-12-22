@@ -6,7 +6,7 @@ fn main() -> anyhow::Result<()> {
         side: Side::Left,
         percent: 20,
     }
-    .text();
+    .text(liberty4nc_tray::model::Model::Liberty4Nc);
     liberty4nc_tray::win::toast::show(&title, &body)?;
     println!("shown: {title} / {body}");
     Ok(())

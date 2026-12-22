@@ -1,6 +1,7 @@
 # Liberty 4 NC Tray
 
-A small Windows 11 tray app for the **Soundcore Liberty 4 NC** earbuds. One click on the
+A small Windows 11 tray app for the **Soundcore Liberty 4 NC** earbuds, with early support for the
+**Q30 / Life Q30** headphones (not yet tested on the real device). One click on the
 notification-area icon opens a Quick Settings–style flyout with the things you change every day:
 listening mode, volume and battery.
 
@@ -18,6 +19,8 @@ earbuds' protocol.
   default output.
 - **Battery**: left, right and case levels in the footer and the tray tooltip, with charging state.
 - **Low-battery notifications** at 20% and 0%.
+- **Two headsets**: with both paired, the app follows the one Windows has connected. The Q30 shows a
+  single battery.
 - **Connect button**: when the earbuds are paired but not connected, one click asks Windows to
   reconnect them.
 - **Follows Windows**: light/dark theme, accent color, rounded corners and the "animation effects"
@@ -27,8 +30,9 @@ earbuds' protocol.
 - **Pause connection**: lets go of the earbuds so the phone app can connect, then Resume.
 - **Clear status**: shows when Bluetooth is off, when a bud is in the closed case, and when the
   connection is paused.
-- **Earbuds icon** in the tray and next to the volume slider: two earbuds above their case. A bud
-  that is not connected is faded; the whole icon is faded when there is no connection.
+- **Icons that match the headset**: headphones for the Q30; for the Liberty 4 NC, two earbuds above
+  their case in the tray and next to the volume slider. A bud that is not connected is
+  faded; the whole icon is faded when there is no connection.
 - **Start with Windows**: on by default, toggle it from the tray menu. Only one copy runs; starting
   it again opens the flyout.
 - **Copilot key opens Claude**: the Copilot key launches Claude instead of Copilot (toggle in the
@@ -47,7 +51,7 @@ earbuds' protocol.
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
-- Liberty 4 NC (A3947) paired in **Settings → Bluetooth & devices**
+- Liberty 4 NC (A3947) or Q30 / Life Q30 (A3028) paired in **Settings → Bluetooth & devices**
 
 ## Install
 
@@ -67,7 +71,7 @@ cargo build --manifest-path app/Cargo.toml --release
 ```
 
 The exe is at `app\target\release\liberty4nc-tray.exe`. Run it with `--demo` to see the flyout with
-sample data and no earbuds (`--light`, `--state <n>` and `--in-case` pick what it shows).
+sample data and no earbuds (`--light`, `--state <n>`, `--in-case` and `--q30` pick what it shows).
 Add `--no-default-features` to build without the Copilot key option.
 
 ```powershell
@@ -80,6 +84,7 @@ cargo test --manifest-path app/Cargo.toml
 | --- | --- |
 | Earbud protocol (battery, listening mode) | `openscq30-lib` (git submodule, unmodified) |
 | Connection state machine | `app/src/controller.rs`, `app/src/state.rs` |
+| Supported models, choosing between them | `app/src/model.rs`, `app/src/select.rs` |
 | Flyout UI ([Slint](https://slint.dev)) | `app/ui/flyout.slint`, `app/src/flyout_window.rs` |
 | Tray icon and menu | `app/src/tray.rs` |
 | Windows services: Bluetooth, volume, theme, toast, autostart | `app/src/win/` |

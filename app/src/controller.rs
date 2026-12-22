@@ -1,4 +1,4 @@
-//! Owns the OpenSCQ30 session and the connected earbuds, on the tokio runtime.
+//! Owns the OpenSCQ30 session and the connected headset, on the tokio runtime.
 //! The UI sends `Command`s; the controller reports `Event`s through `emit`.
 
 use std::sync::Arc;
@@ -8,14 +8,13 @@ use openscq30_lib::OpenSCQ30Session;
 use openscq30_lib::connection::ConnectionStatus;
 use tokio::sync::{mpsc, watch};
 
-use crate::device::{self, Device, MacAddr6};
+use crate::device::{self, Device};
 use crate::mode::ListeningMode;
+use crate::select::{Change, Headset, Tracker};
 use crate::state::Event;
-use crate::win::{bluetooth, reconnect};
+use crate::win::{bluetooth, last_used, reconnect};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const PAIRED_POLL: Duration = Duration::from_secs(5);
-const AUDIO_NAME: &str = "Liberty 4 NC";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -36,12 +35,14 @@ pub struct Controller {
 type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 
 impl Controller {
+    /// `app_name` is where the last used headset is remembered.
     pub fn start(
         rt: &tokio::runtime::Handle,
+        app_name: &'static str,
         emit: impl Fn(Event) + Send + Sync + 'static,
     ) -> Controller {
         let (tx, rx) = mpsc::unbounded_channel();
-        rt.spawn(run(rx, Arc::new(emit)));
+        rt.spawn(run(rx, app_name, Arc::new(emit)));
         Controller { tx }
     }
 
@@ -86,9 +87,12 @@ async fn device_event(live: &mut Option<Live>) -> DevEvent {
 }
 
 /// What the footer shows while we hold no connection.
-fn offline(radio_on: bool, paused: bool) -> Event {
+fn offline(radio_on: bool, target: Option<Headset>, paused: bool) -> Event {
     if !radio_on {
+        // Checked first: with the radio off Windows can't list paired devices.
         Event::BluetoothOff
+    } else if target.is_none() {
+        Event::NoPairedDevice
     } else if paused {
         Event::Paused
     } else {
@@ -98,12 +102,19 @@ fn offline(radio_on: bool, paused: bool) -> Event {
 
 enum Wake {
     Cmd(Option<Command>),
-    Bt(bool),
+    Headsets(bool),
     Radio(bool),
     Dev(DevEvent),
 }
 
-async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
+async fn watch_headsets() -> anyhow::Result<watch::Receiver<Vec<Headset>>> {
+    let mut rx = blocking(bluetooth::watch_headsets).await??;
+    // The first scan is news too.
+    rx.mark_changed();
+    Ok(rx)
+}
+
+async fn run(mut rx: mpsc::UnboundedReceiver<Command>, app_name: &'static str, emit: Emit) {
     let db = device::db_path();
     if let Some(dir) = db.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -123,85 +134,38 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
         Ok(Ok(rx)) => rx,
         _ => radio_fallback.clone(),
     };
+    // Kept so a dead watcher reads as "nothing new" instead of ending the loop.
+    let (_headsets_fallback_tx, headsets_fallback) = watch::channel(Vec::new());
+    let mut headsets = watch_headsets().await.unwrap_or_else(|e| {
+        eprintln!("watch headsets: {e}");
+        let mut rx = headsets_fallback.clone();
+        rx.mark_changed();
+        rx
+    });
 
+    let link = Link {
+        session,
+        app_name,
+        emit: emit.clone(),
+    };
+    let mut tracker = Tracker::new(last_used::load(app_name));
     let mut paused = false;
-    // The last offline state shown while looking for the paired earbuds.
-    let mut told: Option<bool> = None;
-    let mac = loop {
-        // With the radio off Windows can't list paired devices, so don't claim they're unpaired.
-        let radio_on = *radio.borrow_and_update();
-        if !radio_on {
-            if told != Some(false) {
-                emit(Event::BluetoothOff);
-                told = Some(false);
-            }
-            tokio::select! {
-                r = radio.changed() => if r.is_err() { radio = radio_fallback.clone(); },
-                c = rx.recv() => match c {
-                    None => return,
-                    Some(Command::SetMode(n, _)) => emit(Event::ModeFailed(n)),
-                    Some(Command::Release) => paused = true,
-                    Some(Command::Reacquire) => paused = false,
-                    Some(Command::Connect) => {}
-                }
-            }
-            continue;
-        }
-        match blocking(bluetooth::find_paired_liberty).await {
-            Ok(Ok(Some(e))) => break e.mac,
-            Ok(Err(e)) => eprintln!("find paired: {e}"),
-            Err(e) => eprintln!("find paired: {e}"),
-            Ok(Ok(None)) => {}
-        }
-        if told != Some(true) {
-            emit(Event::NoPairedDevice);
-            told = Some(true);
-        }
-        tokio::select! {
-            _ = tokio::time::sleep(PAIRED_POLL) => {}
-            r = radio.changed() => if r.is_err() { radio = radio_fallback.clone(); },
-            c = rx.recv() => match c {
-                None => return,
-                Some(Command::SetMode(n, _)) => emit(Event::ModeFailed(n)),
-                Some(Command::Release) => paused = true,
-                Some(Command::Reacquire) => paused = false,
-                Some(Command::Connect) => {}
-            }
-        }
-    };
-    if let Err(e) = device::ensure_paired(&session, mac).await {
-        eprintln!("ensure paired: {e}");
-    }
-
-    // Kept so a dead watcher reads as "not connected" instead of ending the loop.
-    let (_bt_fallback_tx, bt_fallback) = watch::channel(false);
-    let mut bt = match blocking(move || bluetooth::watch_connected(mac)).await {
-        Ok(Ok(rx)) => rx,
-        _ => bt_fallback.clone(),
-    };
-
     let mut live: Option<Live> = None;
-    let radio_on = *radio.borrow_and_update();
-    if radio_on && *bt.borrow_and_update() && !paused {
-        live = connect(&session, mac, &mut bt, false, &emit).await;
-    } else {
-        emit(offline(radio_on, paused));
-    }
 
     loop {
         let wake = tokio::select! {
             c = rx.recv() => Wake::Cmd(c),
-            r = bt.changed() => Wake::Bt(r.is_ok()),
+            r = headsets.changed() => Wake::Headsets(r.is_ok()),
             r = radio.changed() => Wake::Radio(r.is_ok()),
             d = device_event(&mut live) => Wake::Dev(d),
         };
         match wake {
             Wake::Cmd(None) => return,
             Wake::Cmd(Some(Command::Connect)) => {
-                if !*radio.borrow() {
-                    emit(Event::BluetoothOff);
+                if !*radio.borrow() || tracker.target().is_none() {
+                    emit(offline(*radio.borrow(), tracker.target(), paused));
                 } else if live.is_none() {
-                    live = connect(&session, mac, &mut bt, true, &emit).await;
+                    live = link.connect(&mut tracker, &mut headsets, true).await;
                 }
             }
             Wake::Cmd(Some(Command::SetMode(n, m))) => {
@@ -221,30 +185,52 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             Wake::Cmd(Some(Command::Release)) => {
                 paused = true;
                 live = None;
-                emit(offline(*radio.borrow(), paused));
+                emit(offline(*radio.borrow(), tracker.target(), paused));
             }
             Wake::Cmd(Some(Command::Reacquire)) => {
                 paused = false;
                 if live.is_none() {
-                    if *radio.borrow() && *bt.borrow() {
-                        live = connect(&session, mac, &mut bt, false, &emit).await;
+                    if *radio.borrow() && tracker.target().is_some_and(|h| h.connected) {
+                        live = link.connect(&mut tracker, &mut headsets, false).await;
                     } else {
-                        emit(offline(*radio.borrow(), paused));
+                        emit(offline(*radio.borrow(), tracker.target(), paused));
                     }
                 }
             }
-            Wake::Bt(false) => {
-                bt = bt_fallback.clone();
+            Wake::Headsets(false) => {
+                headsets = headsets_fallback.clone();
             }
-            Wake::Bt(true) => {
-                let on = *bt.borrow_and_update();
-                if !on {
-                    // Windows lost the earbuds: let go at once instead of waiting for the
-                    // library to notice its data channel is dead.
-                    live = None;
-                    emit(offline(*radio.borrow(), paused));
-                } else if live.is_none() && !paused {
-                    live = connect(&session, mac, &mut bt, false, &emit).await;
+            Wake::Headsets(true) => {
+                let change = tracker.update(&headsets.borrow_and_update());
+                match change {
+                    // Nothing was ever found: say so.
+                    Change::None if tracker.target().is_none() => {
+                        emit(offline(*radio.borrow(), None, paused));
+                    }
+                    Change::None => {}
+                    Change::Switched(h) => {
+                        live = None;
+                        emit(Event::Selected(h.model));
+                        if let Err(e) = device::ensure_paired(&link.session, h.mac, h.model).await {
+                            eprintln!("ensure paired: {e}");
+                        }
+                        if h.connected && *radio.borrow() && !paused {
+                            live = link.connect(&mut tracker, &mut headsets, false).await;
+                        } else {
+                            emit(offline(*radio.borrow(), Some(h), paused));
+                        }
+                    }
+                    Change::Up => {
+                        if live.is_none() && !paused {
+                            live = link.connect(&mut tracker, &mut headsets, false).await;
+                        }
+                    }
+                    Change::Down => {
+                        // Windows lost the headset: let go at once instead of waiting for the
+                        // library to notice its data channel is dead.
+                        live = None;
+                        emit(offline(*radio.borrow(), tracker.target(), paused));
+                    }
                 }
             }
             Wake::Radio(false) => {
@@ -255,8 +241,17 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
                 if !on {
                     live = None;
                 }
-                if live.is_none() {
-                    emit(offline(on, paused));
+                if on && tracker.target().is_none() {
+                    // Look again right away; the answer arrives as a `Headsets` wake.
+                    match watch_headsets().await {
+                        Ok(rx) => headsets = rx,
+                        Err(e) => {
+                            eprintln!("watch headsets: {e}");
+                            emit(offline(on, None, paused));
+                        }
+                    }
+                } else if live.is_none() {
+                    emit(offline(on, tracker.target(), paused));
                 }
             }
             Wake::Dev(DevEvent::Changed) => {
@@ -266,54 +261,94 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Command>, emit: Emit) {
             }
             Wake::Dev(DevEvent::Lost) => {
                 live = None;
-                emit(offline(*radio.borrow(), paused));
+                emit(offline(*radio.borrow(), tracker.target(), paused));
             }
         }
     }
 }
 
-/// One connection attempt, at most `CONNECT_TIMEOUT` long. `wake_audio` first asks Windows to
-/// reconnect the earbuds (the Connect button); automatic attempts only follow Windows.
-async fn connect(
-    session: &OpenSCQ30Session,
-    mac: MacAddr6,
-    bt: &mut watch::Receiver<bool>,
-    wake_audio: bool,
-    emit: &Emit,
-) -> Option<Live> {
-    emit(Event::ConnectStarted);
-    let attempt = async {
-        if wake_audio {
-            match blocking(|| reconnect::request_audio_reconnect(AUDIO_NAME)).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) | Err(e) => eprintln!("audio reconnect: {e}"),
-            }
-        }
-        bt.wait_for(|on| *on).await.map(|_| ())?;
-        // Right after Windows connects, the earbuds' data channel may not be ready yet.
-        loop {
-            match session.connect(mac).await {
-                Ok(dev) => return anyhow::Ok(dev),
-                Err(e) => {
-                    eprintln!("connect: {e}");
-                    tokio::time::sleep(Duration::from_secs(1)).await;
+struct Link {
+    session: OpenSCQ30Session,
+    app_name: &'static str,
+    emit: Emit,
+}
+
+impl Link {
+    /// One attempt to connect the followed headset, at most `CONNECT_TIMEOUT` long. `wake_audio`
+    /// first asks Windows to reconnect it (the Connect button); automatic attempts only follow
+    /// Windows.
+    async fn connect(
+        &self,
+        tracker: &mut Tracker,
+        headsets: &mut watch::Receiver<Vec<Headset>>,
+        wake_audio: bool,
+    ) -> Option<Live> {
+        let Headset { model, mac, .. } = tracker.target()?;
+        (self.emit)(Event::ConnectStarted);
+        let attempt = async {
+            if wake_audio {
+                match blocking(move || reconnect::request_audio_reconnect(model)).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) | Err(e) => eprintln!("audio reconnect: {e}"),
                 }
             }
+            headsets
+                .wait_for(|l| l.iter().any(|h| h.mac == mac && h.connected))
+                .await
+                .map(|_| ())?;
+            tracker.target_is_up();
+            // Right after Windows connects, the data channel may not be ready yet.
+            loop {
+                match self.session.connect(mac).await {
+                    Ok(dev) => return anyhow::Ok(dev),
+                    Err(e) => {
+                        eprintln!("connect: {e}");
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+            }
+        };
+        let result = tokio::time::timeout(CONNECT_TIMEOUT, attempt).await;
+        // The wait above may have consumed news about the other headset: look at the list again.
+        headsets.mark_changed();
+        match result {
+            Ok(Ok(dev)) => {
+                if let Err(e) = last_used::save(self.app_name, mac) {
+                    eprintln!("remember headset: {e}");
+                }
+                let live = Live {
+                    changes: dev.watch_for_changes(),
+                    status: dev.connection_status(),
+                    dev,
+                };
+                (self.emit)(Event::Connected(device::snapshot(&live.dev)));
+                Some(live)
+            }
+            _ => {
+                (self.emit)(Event::ConnectFailed);
+                None
+            }
         }
-    };
-    match tokio::time::timeout(CONNECT_TIMEOUT, attempt).await {
-        Ok(Ok(dev)) => {
-            let live = Live {
-                changes: dev.watch_for_changes(),
-                status: dev.connection_status(),
-                dev,
-            };
-            emit(Event::Connected(device::snapshot(&live.dev)));
-            Some(live)
-        }
-        _ => {
-            emit(Event::ConnectFailed);
-            None
-        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::MacAddr6;
+    use crate::model::Model;
+
+    #[test]
+    fn offline_reasons() {
+        let h = Some(Headset {
+            model: Model::Q30,
+            mac: MacAddr6::nil(),
+            connected: false,
+        });
+        assert_eq!(offline(false, None, false), Event::BluetoothOff);
+        assert_eq!(offline(false, h, true), Event::BluetoothOff);
+        assert_eq!(offline(true, None, true), Event::NoPairedDevice);
+        assert_eq!(offline(true, h, true), Event::Paused);
+        assert_eq!(offline(true, h, false), Event::Disconnected);
     }
 }

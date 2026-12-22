@@ -1,21 +1,19 @@
-//! Prints what the Windows services see. Run with the earbuds connected.
+//! Prints what the Windows services see. Run with a headset connected.
+use liberty4nc_tray::model::Model;
 use liberty4nc_tray::win::{bluetooth, theme, toast, volume};
 
 fn main() -> anyhow::Result<()> {
-    let paired = bluetooth::find_paired_liberty()?;
-    println!("paired: {paired:?}");
-    if let Some(p) = &paired {
-        let rx = bluetooth::watch_connected(p.mac)?;
-        println!("connected = {}", *rx.borrow());
-    }
-    match volume::find_liberty_endpoint()? {
-        Some(ep) => {
-            let v = ep.get()?;
-            println!("volume = {v}");
-            ep.set(v)?;
-            println!("volume set back to {}", ep.get()?);
+    println!("paired: {:?}", *bluetooth::watch_headsets()?.borrow());
+    for model in Model::ALL {
+        match volume::find_endpoint(model)? {
+            Some(ep) => {
+                let v = ep.get()?;
+                println!("{} volume = {v}", model.name());
+                ep.set(v)?;
+                println!("volume set back to {}", ep.get()?);
+            }
+            None => println!("no active {} endpoint", model.name()),
         }
-        None => println!("no active Liberty 4 NC endpoint"),
     }
     println!("theme: {:?}", theme::current());
     toast::ensure_registration()?;
