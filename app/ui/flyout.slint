@@ -68,8 +68,20 @@ component EarbudsIcon inherits Rectangle {
     }
 }
 
-// Listening modes on a 28×28 grid: the same earbud each time, only what surrounds it changes.
+// Over-ear headphones, as in the tray (src/tray.rs).
+component HeadphonesIcon inherits Rectangle {
+    in property <color> ink;
+
+    IconPart {
+        fill: root.ink;
+        fill-rule: nonzero;
+        commands: "M2 17 L2 15.5 A14 14 0 0 1 30 15.5 L30 17 L27.4 17 L27.4 15.5 A11.4 11.4 0 0 0 4.6 15.5 L4.6 17 Z M4.8 15.4 L6.4 15.4 A3 3 0 0 1 9.4 18.4 L9.4 26 A3 3 0 0 1 6.4 29 L4.8 29 A3 3 0 0 1 1.8 26 L1.8 18.4 A3 3 0 0 1 4.8 15.4 Z M25.6 15.4 L27.2 15.4 A3 3 0 0 1 30.2 18.4 L30.2 26 A3 3 0 0 1 27.2 29 L25.6 29 A3 3 0 0 1 22.6 26 L22.6 18.4 A3 3 0 0 1 25.6 15.4 Z";
+    }
+}
+
+// Listening modes on a 28×28 grid: the same earbud or headphones each time, only what surrounds it changes.
 component ModeIcon inherits Rectangle {
+    in property <bool> over-ear;
     in property <int> mode; // 0 noise cancelling, 1 normal, 2 transparency
     in property <color> ink;
 
@@ -81,7 +93,10 @@ component ModeIcon inherits Rectangle {
         viewbox-width: 28;
         viewbox-height: 28;
         fill: root.ink;
-        commands: "M9.7 11.3 A4 4 0 1 1 17.7 11.3 A4 4 0 1 1 9.7 11.3 Z M14.7 8.3 L17.1 8.3 A1.2 1.2 0 0 1 18.3 9.5 L18.3 19.5 A1.2 1.2 0 0 1 17.1 20.7 L15.9 20.7 A1.2 1.2 0 0 1 14.7 19.5 L14.7 8.3 Z";
+        fill-rule: nonzero;
+        commands: root.over-ear
+            ? "M7.4 15 L7.4 13.6 A6.6 6.6 0 0 1 20.6 13.6 L20.6 15 L19 15 L19 13.6 A5 5 0 0 0 9 13.6 L9 15 Z M8.5 13.6 L9.5 13.6 A1.5 1.5 0 0 1 11 15.1 L11 18.9 A1.5 1.5 0 0 1 9.5 20.4 L8.5 20.4 A1.5 1.5 0 0 1 7 18.9 L7 15.1 A1.5 1.5 0 0 1 8.5 13.6 Z M18.5 13.6 L19.5 13.6 A1.5 1.5 0 0 1 21 15.1 L21 18.9 A1.5 1.5 0 0 1 19.5 20.4 L18.5 20.4 A1.5 1.5 0 0 1 17 18.9 L17 15.1 A1.5 1.5 0 0 1 18.5 13.6 Z"
+            : "M9.7 11.3 A4 4 0 1 1 17.7 11.3 A4 4 0 1 1 9.7 11.3 Z M14.7 8.3 L17.1 8.3 A1.2 1.2 0 0 1 18.3 9.5 L18.3 19.5 A1.2 1.2 0 0 1 17.1 20.7 L15.9 20.7 A1.2 1.2 0 0 1 14.7 19.5 L14.7 8.3 Z";
     }
     // Noise cancelling: a wall around the listener.
     if mode == 0: Path {
@@ -106,6 +121,7 @@ component ModeIcon inherits Rectangle {
 }
 
 component ModePart inherits Rectangle {
+    in property <bool> over-ear;
     in property <int> mode;
     in property <bool> selected;
     in property <bool> enabled;
@@ -125,6 +141,7 @@ component ModePart inherits Rectangle {
     }
 
     ModeIcon {
+        over-ear: root.over-ear;
         mode: root.mode;
         ink: selected ? pal.on-accent : pal.text;
     }
@@ -300,6 +317,10 @@ export component Flyout inherits Window {
     in property <int> case-pct: -1;
     in property <bool> left-charging;
     in property <bool> right-charging;
+    // Over-ear headset: its own icons, and one battery instead of left, right and case.
+    in property <bool> over-ear;
+    in property <int> single-pct: -1;
+    in property <bool> single-charging;
     // Set false, show the window, then set true: plays the open animation.
     in property <bool> open: true;
 
@@ -376,6 +397,7 @@ export component Flyout inherits Window {
                         padding: 1px;
                         for i in 3: ModePart {
                             mode: i;
+                            over-ear: root.over-ear;
                             first: i == 0;
                             selected: root.live && root.mode-index == i;
                             enabled: root.live;
@@ -412,7 +434,13 @@ export component Flyout inherits Window {
                 spacing: 12px;
                 height: 64px;
                 opacity: root.live && root.volume-available ? 1 : 0.4;
-                EarbudsIcon {
+                if root.over-ear: HeadphonesIcon {
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    ink: pal.text;
+                }
+                if !root.over-ear: EarbudsIcon {
                     // No level on either side: the levels have not arrived, so fade neither bud.
                     property <bool> unknown: root.left-pct < 0 && root.right-pct < 0;
                     y: (parent.height - self.height) / 2;
@@ -454,9 +482,10 @@ export component Flyout inherits Window {
                         spacing: 14px;
                         alignment: start;
                         horizontal-stretch: 1;
-                        BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; accent: root.accent; }
-                        BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; accent: root.accent; }
-                        BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; accent: root.accent; }
+                        if root.over-ear: BatteryItem { name: "Battery"; pct: root.single-pct; charging: root.single-charging; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; accent: root.accent; }
                     }
                     if root.state != 0: HorizontalLayout {
                         spacing: 8px;
@@ -469,7 +498,7 @@ export component Flyout inherits Window {
                                 : root.state == 3 ? "Couldn't connect"
                                 : root.state == 5 ? "Bluetooth is off"
                                 : root.state == 6 ? "Connection paused"
-                                : "Pair Liberty 4 NC in Windows Bluetooth settings first";
+                                : "Pair Liberty 4 NC or Q30 in Windows Bluetooth settings first";
                             font-size: 12px;
                             wrap: word-wrap;
                             color: root.state == 3 ? pal.crit : pal.text;

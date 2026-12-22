@@ -1,6 +1,6 @@
-//! Finding the paired Liberty 4 NC and watching its Bluetooth connection.
+//! Finding the paired headsets and watching their Bluetooth connection.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use macaddr::MacAddr6;
 use tokio::sync::watch;
@@ -8,63 +8,94 @@ use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PairedEarbuds {
-    pub name: String,
-    pub mac: MacAddr6,
-}
-
-pub fn is_liberty_name(name: &str) -> bool {
-    super::names_liberty(name)
-}
+use crate::model::Model;
+use crate::select::Headset;
 
 pub(crate) fn mac_from_u64(addr: u64) -> MacAddr6 {
     let b = addr.to_be_bytes();
     MacAddr6::new(b[2], b[3], b[4], b[5], b[6], b[7])
 }
 
-pub(crate) fn mac_to_u64(mac: MacAddr6) -> u64 {
-    let mut b = [0u8; 8];
-    b[2..].copy_from_slice(mac.as_bytes());
-    u64::from_be_bytes(b)
+/// A paired headset and the Windows object that knows its connection state.
+struct Paired {
+    model: Model,
+    mac: MacAddr6,
+    device: BluetoothDevice,
 }
 
-/// The first Windows-paired Bluetooth device whose name contains "Liberty 4 NC".
-/// Blocking (WinRT `join`): call from a blocking context.
-pub fn find_paired_liberty() -> anyhow::Result<Option<PairedEarbuds>> {
-    let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true)?;
-    let devices = DeviceInformation::FindAllAsyncAqsFilter(&selector)?.join()?;
-    for info in devices {
-        let name = info.Name()?.to_string_lossy();
-        if !is_liberty_name(&name) {
-            continue;
+impl Paired {
+    fn now(&self) -> Headset {
+        Headset {
+            model: self.model,
+            mac: self.mac,
+            connected: self
+                .device
+                .ConnectionStatus()
+                .is_ok_and(|s| s == BluetoothConnectionStatus::Connected),
         }
-        let device = BluetoothDevice::FromIdAsync(&info.Id()?)?.join()?;
-        return Ok(Some(PairedEarbuds {
-            name,
-            mac: mac_from_u64(device.BluetoothAddress()?),
-        }));
     }
-    Ok(None)
 }
 
-/// Reports whether Windows has the earbuds connected. A background thread checks once a second
-/// and stops when the receiver is dropped.
-pub fn watch_connected(mac: MacAddr6) -> anyhow::Result<watch::Receiver<bool>> {
-    let device = BluetoothDevice::FromBluetoothAddressAsync(mac_to_u64(mac))?.join()?;
-    let connected = |d: &BluetoothDevice| {
-        d.ConnectionStatus()
-            .is_ok_and(|s| s == BluetoothConnectionStatus::Connected)
+/// The Windows-paired Bluetooth devices we support. Blocking (WinRT `join`).
+fn find_paired() -> anyhow::Result<Vec<Paired>> {
+    let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true)?;
+    let mut found = Vec::new();
+    for info in DeviceInformation::FindAllAsyncAqsFilter(&selector)?.join()? {
+        let Some(model) = Model::from_name(&info.Name()?.to_string_lossy()) else {
+            continue;
+        };
+        let device = BluetoothDevice::FromIdAsync(&info.Id()?)?.join()?;
+        found.push(Paired {
+            model,
+            mac: mac_from_u64(device.BluetoothAddress()?),
+            device,
+        });
+    }
+    Ok(found)
+}
+
+/// How often to look for newly paired headsets: often while there is none.
+const SCAN_NONE: Duration = Duration::from_secs(5);
+const SCAN_SOME: Duration = Duration::from_secs(30);
+
+/// Reports the paired headsets and whether Windows has them connected. The first scan is done on
+/// return (blocking); then a background thread checks once a second and stops when the receiver
+/// is dropped. A failed or empty scan keeps the known headsets: Windows lists none while
+/// Bluetooth is off.
+pub fn watch_headsets() -> anyhow::Result<watch::Receiver<Vec<Headset>>> {
+    let scan = || {
+        find_paired().unwrap_or_else(|e| {
+            eprintln!("find paired: {e}");
+            Vec::new()
+        })
     };
-    let (tx, rx) = watch::channel(connected(&device));
+    let state = |paired: &[Paired]| paired.iter().map(Paired::now).collect::<Vec<_>>();
+    let mut paired = scan();
+    let (tx, rx) = watch::channel(state(&paired));
     std::thread::Builder::new()
         .name("bt-watch".into())
         .spawn(move || {
+            super::com_init();
+            let mut scanned = Instant::now();
             while !tx.is_closed() {
                 std::thread::sleep(Duration::from_secs(1));
+                let every = if paired.is_empty() {
+                    SCAN_NONE
+                } else {
+                    SCAN_SOME
+                };
+                if scanned.elapsed() >= every {
+                    let found = scan();
+                    if !found.is_empty() {
+                        paired = found;
+                    }
+                    scanned = Instant::now();
+                }
                 tx.send_if_modified(|v| {
-                    let now = connected(&device);
-                    std::mem::replace(v, now) != now
+                    let now = state(&paired);
+                    let changed = *v != now;
+                    *v = now;
+                    changed
                 });
             }
         })?;
@@ -112,22 +143,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn liberty_name_matching() {
-        assert!(is_liberty_name("soundcore Liberty 4 NC"));
-        assert!(is_liberty_name("LIBERTY 4 NC"));
-        assert!(!is_liberty_name("Soundcore Life Q30"));
-        assert!(!is_liberty_name("Liberty 4"));
-    }
-
-    #[test]
     fn mac_from_bluetooth_address() {
         assert_eq!(
             mac_from_u64(0xE8EECCABBBFC).to_string(),
             "E8:EE:CC:AB:BB:FC"
-        );
-        assert_eq!(
-            mac_to_u64("E8:EE:CC:AB:BB:FC".parse().unwrap()),
-            0xE8EECCABBBFC
         );
     }
 }

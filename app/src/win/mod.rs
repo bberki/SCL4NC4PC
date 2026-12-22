@@ -3,6 +3,7 @@ pub mod autostart;
 pub mod bluetooth;
 #[cfg(feature = "copilot-key")]
 pub mod copilot_key;
+pub mod last_used;
 pub mod reconnect;
 pub mod single_instance;
 pub mod theme;
@@ -18,9 +19,4 @@ pub(crate) fn com_init() {
             windows::Win32::System::Com::COINIT_MULTITHREADED,
         )
     };
-}
-
-/// Friendly-name rule shared by Bluetooth devices and audio endpoints.
-pub(crate) fn names_liberty(name: &str) -> bool {
-    name.to_lowercase().contains("liberty 4 nc")
 }

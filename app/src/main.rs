@@ -6,11 +6,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use liberty4nc_tray::Flyout;
-use liberty4nc_tray::battery::{Batteries, status_tooltip, tooltip};
+use liberty4nc_tray::battery::{Batteries, Battery, status_tooltip, tooltip};
 use liberty4nc_tray::controller::{Command, Controller};
 use liberty4nc_tray::flyout_window::FlyoutWindow;
 use liberty4nc_tray::low_battery::{LowBatteryNotifier, Side};
 use liberty4nc_tray::mode::ListeningMode;
+use liberty4nc_tray::model::Model;
 use liberty4nc_tray::state::{Conn, Event, UiState, flyout_state, reduce};
 use liberty4nc_tray::tray::{Parts, Tray, TrayEvent};
 #[cfg(feature = "copilot-key")]
@@ -80,50 +81,68 @@ fn pct(p: Option<u8>) -> i32 {
     p.map_or(-1, i32::from)
 }
 
+/// Shows the levels in the flyout. The values of the other layout read as unknown.
+fn set_battery(ui: &Flyout, battery: &Battery) {
+    let (buds, single, single_charging) = match *battery {
+        Battery::Buds(b) => (b, None, false),
+        Battery::Single { level, charging } => (Batteries::default(), level, charging),
+    };
+    ui.set_left_pct(pct(buds.left));
+    ui.set_right_pct(pct(buds.right));
+    ui.set_case_pct(pct(buds.case));
+    ui.set_left_charging(buds.left_charging);
+    ui.set_right_charging(buds.right_charging);
+    ui.set_single_pct(pct(single));
+    ui.set_single_charging(single_charging);
+}
+
 impl App {
     fn apply(&self, e: &Event) {
         if cfg!(debug_assertions) {
             eprintln!("event: {e:?}");
         }
         let s = reduce(&self.state.borrow(), e);
+        self.ui.set_over_ear(s.model.over_ear());
         self.ui.set_state(flyout_state(&s.conn));
         if let Some(m) = s.shown_mode {
             self.ui.set_mode_index(m.index());
         }
         match &s.conn {
-            Conn::Connected(snap) => self.show_batteries(&snap.batteries),
+            Conn::Connected(snap) => self.show_battery(s.model, &snap.battery),
             Conn::Paused => {
-                self.tray.set_tooltip(&status_tooltip("Connection paused"));
-                self.tray.set_parts(Parts::OFFLINE);
+                self.tray
+                    .set_tooltip(&status_tooltip(s.model, "Connection paused"));
+                self.tray.set_icon(s.model, Parts::OFFLINE);
             }
             Conn::BluetoothOff => {
-                self.tray.set_tooltip(&status_tooltip("Bluetooth is off"));
-                self.tray.set_parts(Parts::OFFLINE);
+                self.tray
+                    .set_tooltip(&status_tooltip(s.model, "Bluetooth is off"));
+                self.tray.set_icon(s.model, Parts::OFFLINE);
             }
             _ => {
-                self.tray.set_tooltip(&tooltip(None));
-                self.tray.set_parts(Parts::OFFLINE);
+                self.tray.set_tooltip(&tooltip(s.model, None));
+                self.tray.set_icon(s.model, Parts::OFFLINE);
             }
         }
         *self.state.borrow_mut() = s;
         self.refresh_volume();
     }
 
-    fn show_batteries(&self, b: &Batteries) {
-        self.ui.set_left_pct(pct(b.left));
-        self.ui.set_right_pct(pct(b.right));
-        self.ui.set_case_pct(pct(b.case));
-        self.ui.set_left_charging(b.left_charging);
-        self.ui.set_right_charging(b.right_charging);
-        self.tray.set_tooltip(&tooltip(Some(b)));
-        self.tray.set_parts(Parts::connected(b));
+    fn show_battery(&self, model: Model, battery: &Battery) {
+        set_battery(&self.ui, battery);
+        self.tray.set_tooltip(&tooltip(model, Some(battery)));
+        self.tray.set_icon(model, Parts::for_battery(battery));
+        let levels = match *battery {
+            Battery::Buds(b) => vec![
+                (Side::Left, b.left, b.left_charging),
+                (Side::Right, b.right, b.right_charging),
+            ],
+            Battery::Single { level, charging } => vec![(Side::Headset, level, charging)],
+        };
         let mut n = self.notifier.borrow_mut();
-        for (side, level, charging) in [
-            (Side::Left, b.left, b.left_charging),
-            (Side::Right, b.right, b.right_charging),
-        ] {
+        for (side, level, charging) in levels {
             if let Some(alert) = n.update(side, level, charging) {
-                let (title, body) = alert.text();
+                let (title, body) = alert.text(model);
                 if let Err(e) = toast::show(&title, &body) {
                     eprintln!("toast: {e}");
                 }
@@ -135,13 +154,13 @@ impl App {
         matches!(self.state.borrow().conn, Conn::Connected(_))
     }
 
-    /// Finds the Liberty audio endpoint again and shows its volume. Only while the flyout is open.
+    /// Finds the headset's audio endpoint again and shows its volume. Only while the flyout is open.
     fn refresh_volume(&self) {
         if !self.flyout.is_visible() {
             return;
         }
         let ep = if self.connected() {
-            volume::find_liberty_endpoint().unwrap_or_else(|e| {
+            volume::find_endpoint(self.state.borrow().model).unwrap_or_else(|e| {
                 eprintln!("volume endpoint: {e}");
                 None
             })
@@ -331,7 +350,9 @@ fn run() -> anyhow::Result<()> {
     )?;
     #[cfg(feature = "copilot-key")]
     let copilot = start_copilot_key(&tray);
-    let controller = Controller::start(rt.handle(), |e| post(move |app| app.apply(&e)));
+    let controller = Controller::start(rt.handle(), AUTOSTART_NAME, |e| {
+        post(move |app| app.apply(&e))
+    });
 
     let app = Rc::new(App {
         ui: ui.clone_strong(),
@@ -406,15 +427,30 @@ fn run() -> anyhow::Result<()> {
 fn run_demo() -> anyhow::Result<()> {
     select_backend()?;
     let ui = Flyout::new()?;
-    ui.set_left_pct(80);
-    ui.set_right_pct(80);
-    ui.set_case_pct(60);
+    // --q30: the over-ear headset with one battery.
+    let (model, battery) = if std::env::args().any(|a| a == "--q30") {
+        let b = Battery::Single {
+            level: Some(80),
+            charging: false,
+        };
+        (Model::Q30, b)
+    } else {
+        let b = Battery::Buds(Batteries {
+            left: Some(80),
+            right: Some(80),
+            case: Some(60),
+            ..Default::default()
+        });
+        (Model::Liberty4Nc, b)
+    };
+    ui.set_over_ear(model.over_ear());
+    set_battery(&ui, &battery);
     ui.set_volume(45);
     let flyout = FlyoutWindow::new(ui.clone_strong());
     let tray = Rc::new(Tray::new(false, true, |e| {
         let _ = slint::invoke_from_event_loop(move || on_demo_tray(e));
     })?);
-    tray.set_tooltip("Liberty 4 NC — L 80% · R 80% · Case 60%");
+    tray.set_tooltip(&tooltip(model, Some(&battery)));
     DEMO.with(|d| *d.borrow_mut() = Some((flyout.clone(), tray.clone())));
 
     let weak = ui.as_weak();
@@ -450,7 +486,7 @@ fn run_demo() -> anyhow::Result<()> {
         ui.set_left_pct(-1);
     }
     let level = |pct: i32| u8::try_from(pct).ok();
-    tray.set_parts(if ui.get_state() == 0 {
+    let parts = if ui.get_state() == 0 {
         Parts::connected(&Batteries {
             left: level(ui.get_left_pct()),
             right: level(ui.get_right_pct()),
@@ -458,7 +494,8 @@ fn run_demo() -> anyhow::Result<()> {
         })
     } else {
         Parts::OFFLINE
-    });
+    };
+    tray.set_icon(model, parts);
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
@@ -478,6 +515,10 @@ fn on_demo_tray(e: TrayEvent) {
             TrayEvent::Toggle => flyout.toggle(),
             TrayEvent::MoreSettings => ui.set_state((ui.get_state() + 1) % 7),
             TrayEvent::TogglePause => ui.set_state(6),
+            TrayEvent::ToggleAutostart if ui.get_over_ear() => {
+                ui.set_single_charging(!ui.get_single_charging());
+                ui.set_single_pct(if ui.get_single_pct() == 80 { 20 } else { 80 });
+            }
             TrayEvent::ToggleAutostart => {
                 ui.set_left_charging(!ui.get_left_charging());
                 ui.set_left_pct(if ui.get_left_pct() == 80 { 20 } else { 80 });

@@ -1,9 +1,13 @@
 //! Decides when to show a low-battery notification.
 
+use crate::model::Model;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
+    /// The one battery of an over-ear headset.
+    Headset,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,23 +18,24 @@ pub struct Alert {
 
 impl Alert {
     /// Notification title and body.
-    pub fn text(&self) -> (String, String) {
+    pub fn text(&self, model: Model) -> (String, String) {
         let side = match self.side {
-            Side::Left => "Left",
-            Side::Right => "Right",
+            Side::Left => "Left ",
+            Side::Right => "Right ",
+            Side::Headset => "",
         };
         (
-            "Liberty 4 NC battery low".to_string(),
-            format!("{side} {}%", self.percent),
+            format!("{} battery low", model.name()),
+            format!("{side}{}%", self.percent),
         )
     }
 }
 
-/// Alerts at 20% and 0%, once per threshold per earbud per discharge cycle.
+/// Alerts at 20% and 0%, once per threshold per battery per discharge cycle.
 #[derive(Debug, Default)]
 pub struct LowBatteryNotifier {
-    /// Lowest threshold already alerted, per side (index 0 left, 1 right).
-    alerted: [Option<u8>; 2],
+    /// Lowest threshold already alerted, per side (indexed by `Side`).
+    alerted: [Option<u8>; 3],
 }
 
 const THRESHOLDS: [u8; 2] = [20, 0];
@@ -124,11 +129,19 @@ mod tests {
                 side: Side::Left,
                 percent: 20
             }
-            .text(),
+            .text(Model::Liberty4Nc),
             (
                 "Liberty 4 NC battery low".to_string(),
                 "Left 20%".to_string()
             )
+        );
+        assert_eq!(
+            Alert {
+                side: Side::Headset,
+                percent: 20
+            }
+            .text(Model::Q30),
+            ("Q30 battery low".to_string(), "20%".to_string())
         );
     }
 }

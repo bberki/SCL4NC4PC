@@ -1,4 +1,6 @@
-//! Battery values as the earbuds report them (0–5 steps) and how they are shown.
+//! Battery values as the headsets report them (0–5 steps) and how they are shown.
+
+use crate::model::Model;
 
 /// Battery state of both earbuds and the case. `None` means unknown (e.g. bud in the case).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8,6 +10,21 @@ pub struct Batteries {
     pub case: Option<u8>,
     pub left_charging: bool,
     pub right_charging: bool,
+}
+
+/// The battery state of either kind of headset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Battery {
+    /// Two earbuds and their case.
+    Buds(Batteries),
+    /// One battery (over-ear).
+    Single { level: Option<u8>, charging: bool },
+}
+
+impl Default for Battery {
+    fn default() -> Self {
+        Self::Buds(Batteries::default())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,21 +63,23 @@ fn pct(p: Option<u8>) -> String {
 }
 
 /// Tray icon tooltip text.
-pub fn tooltip(batteries: Option<&Batteries>) -> String {
-    match batteries {
-        Some(b) => format!(
-            "Liberty 4 NC — L {} · R {} · Case {}",
+pub fn tooltip(model: Model, battery: Option<&Battery>) -> String {
+    let name = model.name();
+    match battery {
+        Some(Battery::Single { level, .. }) => format!("{name} — {}", pct(*level)),
+        Some(Battery::Buds(b)) => format!(
+            "{name} — L {} · R {} · Case {}",
             pct(b.left),
             pct(b.right),
             pct(b.case)
         ),
-        None => status_tooltip("Not connected"),
+        None => status_tooltip(model, "Not connected"),
     }
 }
 
 /// Tray tooltip for a state without battery levels.
-pub fn status_tooltip(status: &str) -> String {
-    format!("Liberty 4 NC — {status}")
+pub fn status_tooltip(model: Model, status: &str) -> String {
+    format!("{} — {status}", model.name())
 }
 
 /// When the two buds lose their link to each other (one is in the closed case), the host bud keeps
@@ -91,12 +110,12 @@ mod tests {
     #[test]
     fn status_tooltip_text() {
         assert_eq!(
-            status_tooltip("Bluetooth is off"),
+            status_tooltip(Model::Liberty4Nc, "Bluetooth is off"),
             "Liberty 4 NC \u{2014} Bluetooth is off"
         );
         assert_eq!(
-            status_tooltip("Connection paused"),
-            "Liberty 4 NC \u{2014} Connection paused"
+            status_tooltip(Model::Q30, "Connection paused"),
+            "Q30 \u{2014} Connection paused"
         );
     }
 
@@ -177,7 +196,10 @@ mod tests {
             case: Some(60),
             ..Default::default()
         };
-        assert_eq!(tooltip(Some(&b)), "Liberty 4 NC — L 80% · R 80% · Case 60%");
+        assert_eq!(
+            tooltip(Model::Liberty4Nc, Some(&Battery::Buds(b))),
+            "Liberty 4 NC — L 80% · R 80% · Case 60%"
+        );
     }
 
     #[test]
@@ -188,11 +210,28 @@ mod tests {
             case: None,
             ..Default::default()
         };
-        assert_eq!(tooltip(Some(&b)), "Liberty 4 NC — L — · R 40% · Case —");
+        assert_eq!(
+            tooltip(Model::Liberty4Nc, Some(&Battery::Buds(b))),
+            "Liberty 4 NC — L — · R 40% · Case —"
+        );
     }
 
     #[test]
     fn tooltip_disconnected() {
-        assert_eq!(tooltip(None), "Liberty 4 NC — Not connected");
+        assert_eq!(
+            tooltip(Model::Liberty4Nc, None),
+            "Liberty 4 NC — Not connected"
+        );
+        assert_eq!(tooltip(Model::Q30, None), "Q30 — Not connected");
+    }
+
+    #[test]
+    fn tooltip_single_battery() {
+        let b = |level| Battery::Single {
+            level,
+            charging: false,
+        };
+        assert_eq!(tooltip(Model::Q30, Some(&b(Some(80)))), "Q30 — 80%");
+        assert_eq!(tooltip(Model::Q30, Some(&b(None))), "Q30 — —");
     }
 }

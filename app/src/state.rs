@@ -2,6 +2,7 @@
 
 pub use crate::device::Snapshot;
 pub use crate::mode::ListeningMode;
+use crate::model::Model;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Conn {
@@ -18,6 +19,8 @@ pub enum Conn {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiState {
+    /// The headset the app follows.
+    pub model: Model,
     pub conn: Conn,
     /// The mode the selector shows: the latest click while one is pending, else the device's.
     pub shown_mode: Option<ListeningMode>,
@@ -27,6 +30,8 @@ pub struct UiState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// The app follows this headset from now on.
+    Selected(Model),
     NoPairedDevice,
     BluetoothOff,
     Paused,
@@ -43,11 +48,16 @@ pub enum Event {
 
 pub fn reduce(s: &UiState, e: &Event) -> UiState {
     let offline = |conn| UiState {
+        model: s.model,
         conn,
         shown_mode: None,
         pending_mode: None,
     };
     match e {
+        Event::Selected(model) => UiState {
+            model: *model,
+            ..s.clone()
+        },
         Event::NoPairedDevice => offline(Conn::NotPaired),
         Event::BluetoothOff => offline(Conn::BluetoothOff),
         Event::Paused => offline(Conn::Paused),
@@ -55,6 +65,7 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
         Event::ConnectStarted => offline(Conn::Connecting),
         Event::ConnectFailed => offline(Conn::Failed),
         Event::Connected(snap) => UiState {
+            model: s.model,
             conn: Conn::Connected(*snap),
             shown_mode: snap.mode,
             pending_mode: None,
@@ -62,6 +73,7 @@ pub fn reduce(s: &UiState, e: &Event) -> UiState {
         Event::Changed(snap) => {
             let pending = s.pending_mode.filter(|&(_, m)| snap.mode != Some(m));
             UiState {
+                model: s.model,
                 conn: Conn::Connected(*snap),
                 shown_mode: pending.map(|(_, m)| m).or(snap.mode),
                 pending_mode: pending,
@@ -122,6 +134,19 @@ mod tests {
 
     fn connected(m: ListeningMode) -> UiState {
         reduce(&UiState::default(), &Event::Connected(snap_with(m)))
+    }
+
+    #[test]
+    fn selected_model_outlives_connection_changes() {
+        let s = reduce(&UiState::default(), &Event::Selected(Model::Q30));
+        for e in [
+            Event::ConnectStarted,
+            Event::Connected(snap_with(ListeningMode::Normal)),
+            Event::Changed(snap_with(ListeningMode::Normal)),
+            Event::Disconnected,
+        ] {
+            assert_eq!(reduce(&s, &e).model, Model::Q30, "{e:?}");
+        }
     }
 
     #[test]
