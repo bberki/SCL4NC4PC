@@ -18,14 +18,7 @@ struct Palette {
 global Glyph {
     out property <string> settings: "\u{E713}";
     out property <string> bluetooth: "\u{E702}";
-    // Battery0..9 then Battery10; charging likewise.
-    out property <[string]> battery: [
-        "\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}",
-        "\u{E856}", "\u{E857}", "\u{E858}", "\u{E859}", "\u{E83F}"];
-    out property <[string]> charging: [
-        "\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}",
-        "\u{E860}", "\u{E861}", "\u{E862}", "\u{E863}", "\u{E83E}"];
-    out property <string> battery-unknown: "\u{E996}";
+    out property <string> bolt: "\u{E945}";
 }
 
 component Icon inherits Text {
@@ -35,7 +28,16 @@ component Icon inherits Text {
     vertical-alignment: center;
 }
 
-// One shape of the earbuds icon, on a 32×32 grid.
+// Outlines on a 32×32 grid.
+global Shape {
+    out property <string> left-bud: "M4.4 5.8 A5 5 0 1 1 14.4 5.8 A5 5 0 1 1 4.4 5.8 Z M11.4 3 L13.2 3 A1.2 1.2 0 0 1 14.4 4.2 L14.4 13.4 A1.2 1.2 0 0 1 13.2 14.6 L11.4 14.6 A1.2 1.2 0 0 1 10.2 13.4 L10.2 4.2 A1.2 1.2 0 0 1 11.4 3 Z";
+    out property <string> right-bud: "M17.6 5.8 A5 5 0 1 1 27.6 5.8 A5 5 0 1 1 17.6 5.8 Z M18.8 3 L20.6 3 A1.2 1.2 0 0 1 21.8 4.2 L21.8 13.4 A1.2 1.2 0 0 1 20.6 14.6 L18.8 14.6 A1.2 1.2 0 0 1 17.6 13.4 L17.6 4.2 A1.2 1.2 0 0 1 18.8 3 Z";
+    out property <string> headphones: "M2 17 L2 15.5 A14 14 0 0 1 30 15.5 L30 17 L27.4 17 L27.4 15.5 A11.4 11.4 0 0 0 4.6 15.5 L4.6 17 Z M4.8 15.4 L6.4 15.4 A3 3 0 0 1 9.4 18.4 L9.4 26 A3 3 0 0 1 6.4 29 L4.8 29 A3 3 0 0 1 1.8 26 L1.8 18.4 A3 3 0 0 1 4.8 15.4 Z M25.6 15.4 L27.2 15.4 A3 3 0 0 1 30.2 18.4 L30.2 26 A3 3 0 0 1 27.2 29 L25.6 29 A3 3 0 0 1 22.6 26 L22.6 18.4 A3 3 0 0 1 25.6 15.4 Z";
+    // The closed case: lid, seam and body with the latch cut out.
+    out property <string> case: "M2 13 C2 5.5 4.5 4 16 4 C27.5 4 30 5.5 30 13 Z M2 15 L30 15 C30 26.5 27.5 28 16 28 C4.5 28 2 26.5 2 15 Z M13.4 18 A1.6 1.6 0 0 0 13.4 21.2 L18.6 21.2 A1.6 1.6 0 0 0 18.6 18 Z";
+}
+
+// One shape of the earbuds icon.
 component IconPart inherits Path {
     in property <bool> on: true;
     width: 100%;
@@ -54,12 +56,12 @@ component EarbudsIcon inherits Rectangle {
     IconPart {
         on: left-on;
         fill: root.ink;
-        commands: "M4.4 5.8 A5 5 0 1 1 14.4 5.8 A5 5 0 1 1 4.4 5.8 Z M11.4 3 L13.2 3 A1.2 1.2 0 0 1 14.4 4.2 L14.4 13.4 A1.2 1.2 0 0 1 13.2 14.6 L11.4 14.6 A1.2 1.2 0 0 1 10.2 13.4 L10.2 4.2 A1.2 1.2 0 0 1 11.4 3 Z";
+        commands: Shape.left-bud;
     }
     IconPart {
         on: right-on;
         fill: root.ink;
-        commands: "M17.6 5.8 A5 5 0 1 1 27.6 5.8 A5 5 0 1 1 17.6 5.8 Z M18.8 3 L20.6 3 A1.2 1.2 0 0 1 21.8 4.2 L21.8 13.4 A1.2 1.2 0 0 1 20.6 14.6 L18.8 14.6 A1.2 1.2 0 0 1 17.6 13.4 L17.6 4.2 A1.2 1.2 0 0 1 18.8 3 Z";
+        commands: Shape.right-bud;
     }
     IconPart {
         fill: root.ink;
@@ -75,7 +77,7 @@ component HeadphonesIcon inherits Rectangle {
     IconPart {
         fill: root.ink;
         fill-rule: nonzero;
-        commands: "M2 17 L2 15.5 A14 14 0 0 1 30 15.5 L30 17 L27.4 17 L27.4 15.5 A11.4 11.4 0 0 0 4.6 15.5 L4.6 17 Z M4.8 15.4 L6.4 15.4 A3 3 0 0 1 9.4 18.4 L9.4 26 A3 3 0 0 1 6.4 29 L4.8 29 A3 3 0 0 1 1.8 26 L1.8 18.4 A3 3 0 0 1 4.8 15.4 Z M25.6 15.4 L27.2 15.4 A3 3 0 0 1 30.2 18.4 L30.2 26 A3 3 0 0 1 27.2 29 L25.6 29 A3 3 0 0 1 22.6 26 L22.6 18.4 A3 3 0 0 1 25.6 15.4 Z";
+        commands: Shape.headphones;
     }
 }
 
@@ -96,7 +98,7 @@ component ModeIcon inherits Rectangle {
         fill-rule: nonzero;
         commands: root.over-ear
             ? "M7.4 15 L7.4 13.6 A6.6 6.6 0 0 1 20.6 13.6 L20.6 15 L19 15 L19 13.6 A5 5 0 0 0 9 13.6 L9 15 Z M8.5 13.6 L9.5 13.6 A1.5 1.5 0 0 1 11 15.1 L11 18.9 A1.5 1.5 0 0 1 9.5 20.4 L8.5 20.4 A1.5 1.5 0 0 1 7 18.9 L7 15.1 A1.5 1.5 0 0 1 8.5 13.6 Z M18.5 13.6 L19.5 13.6 A1.5 1.5 0 0 1 21 15.1 L21 18.9 A1.5 1.5 0 0 1 19.5 20.4 L18.5 20.4 A1.5 1.5 0 0 1 17 18.9 L17 15.1 A1.5 1.5 0 0 1 18.5 13.6 Z"
-            : "M9.7 11.3 A4 4 0 1 1 17.7 11.3 A4 4 0 1 1 9.7 11.3 Z M14.7 8.3 L17.1 8.3 A1.2 1.2 0 0 1 18.3 9.5 L18.3 19.5 A1.2 1.2 0 0 1 17.1 20.7 L15.9 20.7 A1.2 1.2 0 0 1 14.7 19.5 L14.7 8.3 Z";
+            : "M9.7 10.1 A4 4 0 1 1 17.7 10.1 A4 4 0 1 1 9.7 10.1 Z M14.7 7.1 L17.1 7.1 A1.2 1.2 0 0 1 18.3 8.3 L18.3 20.7 A1.2 1.2 0 0 1 17.1 21.9 L15.9 21.9 A1.2 1.2 0 0 1 14.7 20.7 L14.7 7.1 Z";
     }
     // Noise cancelling: a wall around the listener.
     if mode == 0: Path {
@@ -130,6 +132,13 @@ component ModePart inherits Rectangle {
     in property <color> accent;
     in property <duration> anim;
     callback clicked;
+
+    accessible-role: button;
+    accessible-label: mode == 0 ? "Noise Cancelling" : mode == 1 ? "Normal" : "Transparency";
+    accessible-checkable: true;
+    accessible-checked: selected;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { root.clicked(); } }
 
     background: selected ? accent : touch.has-hover && enabled ? pal.hover : transparent;
     animate background { duration: anim; }
@@ -246,33 +255,54 @@ component VolumeSlider inherits Rectangle {
     }
 }
 
+// A part of the headset next to its battery level.
 component BatteryItem inherits HorizontalLayout {
-    in property <string> name;
+    in property <string> name; // for screen readers
+    in property <string> shape;
+    // Bounds of `shape` on its grid.
+    in property <float> shape-x;
+    in property <float> shape-y;
+    in property <float> shape-width;
+    in property <float> shape-height;
     in property <int> pct; // -1 = unknown
     in property <bool> charging;
     in property <Palette> pal;
     in property <color> accent;
 
-    spacing: 5px;
-    // A bud that isn't reporting (e.g. in the closed case) is shown faded.
-    opacity: pct < 0 ? 0.45 : 1;
-    alignment: start;
-    Text {
-        text: name;
-        font-size: 12px;
-        color: pal.text2;
-        vertical-alignment: center;
+    accessible-role: text;
+    accessible-label: pct < 0 ? name + " not connected" : name + " " + pct + "%";
+    spacing: 6px;
+    Rectangle {
+        width: 14px * shape-width / shape-height;
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 100%;
+            height: 14px;
+            viewbox-x: shape-x;
+            viewbox-y: shape-y;
+            viewbox-width: shape-width;
+            viewbox-height: shape-height;
+            commands: shape;
+            fill: pal.text;
+            fill-rule: shape == Shape.case ? evenodd : nonzero;
+            // A part that isn't reporting (e.g. a bud in the closed case) is faded.
+            opacity: pct < 0 ? 0.4 : 1;
+        }
     }
-    Icon {
-        text: pct < 0 ? Glyph.battery-unknown
-            : charging ? Glyph.charging[round(pct / 10)] : Glyph.battery[round(pct / 10)];
-        color: charging ? accent : pct == 0 ? pal.crit : pct > 0 && pct <= 20 ? pal.warn : pal.text;
-    }
-    Text {
-        text: pct < 0 ? "-" : pct + "%";
-        font-size: 12px;
-        color: pal.text;
-        vertical-alignment: center;
+    HorizontalLayout {
+        spacing: 1px;
+        if pct >= 0 && charging: Icon {
+            text: Glyph.bolt;
+            font-size: 10px;
+            color: accent;
+        }
+        Text {
+            text: pct < 0 ? "-%" : pct + "%";
+            opacity: pct < 0 ? 0.4 : 1;
+            font-size: 12px;
+            color: pct < 0 || charging ? pal.text : pct == 0 ? pal.crit : pct <= 20 ? pal.warn : pal.text;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -414,7 +444,7 @@ export component Flyout inherits Window {
                 }
                 HorizontalLayout {
                     for label[i] in ["Noise Cancelling", "Normal", "Transparency"]: Rectangle {
-                        horizontal-stretch: 1;
+                        width: (360px - 2 * 16px) / 3; // centered under its mode
                         height: 16px;
                         Text {
                             text: label;
@@ -479,13 +509,13 @@ export component Flyout inherits Window {
                     spacing: 8px;
 
                     if root.state == 0: HorizontalLayout {
-                        spacing: 14px;
+                        spacing: 18px;
                         alignment: start;
                         horizontal-stretch: 1;
-                        if root.over-ear: BatteryItem { name: "Battery"; pct: root.single-pct; charging: root.single-charging; pal: root.pal; accent: root.accent; }
-                        if !root.over-ear: BatteryItem { name: "L"; pct: root.left-pct; charging: root.left-charging; pal: root.pal; accent: root.accent; }
-                        if !root.over-ear: BatteryItem { name: "R"; pct: root.right-pct; charging: root.right-charging; pal: root.pal; accent: root.accent; }
-                        if !root.over-ear: BatteryItem { name: "Case"; pct: root.case-pct; charging: false; pal: root.pal; accent: root.accent; }
+                        if root.over-ear: BatteryItem { name: "Battery"; shape: Shape.headphones; shape-x: 1.8; shape-y: 1.5; shape-width: 28.4; shape-height: 27.5; pct: root.single-pct; charging: root.single-charging; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "Left"; shape: Shape.left-bud; shape-x: 4.4; shape-y: 0.8; shape-width: 10; shape-height: 13.8; pct: root.left-pct; charging: root.left-charging; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "Case"; shape: Shape.case; shape-x: 2; shape-y: 4; shape-width: 28; shape-height: 24; pct: root.case-pct; charging: false; pal: root.pal; accent: root.accent; }
+                        if !root.over-ear: BatteryItem { name: "Right"; shape: Shape.right-bud; shape-x: 17.6; shape-y: 0.8; shape-width: 10; shape-height: 13.8; pct: root.right-pct; charging: root.right-charging; pal: root.pal; accent: root.accent; }
                     }
                     if root.state != 0: HorizontalLayout {
                         spacing: 8px;
@@ -498,12 +528,10 @@ export component Flyout inherits Window {
                                 : root.state == 3 ? "Couldn't connect"
                                 : root.state == 5 ? "Bluetooth is off"
                                 : root.state == 6 ? "Connection paused"
-                                : "Pair Liberty 4 NC or Q30 in Windows Bluetooth settings first";
+                                : "Pair headphones first";
                             font-size: 12px;
-                            wrap: word-wrap;
                             color: root.state == 3 ? pal.crit : pal.text;
                             vertical-alignment: center;
-                            horizontal-stretch: root.state == 4 ? 1 : 0;
                         }
                         if root.state == 1 || root.state == 3: VerticalLayout {
                             alignment: center;

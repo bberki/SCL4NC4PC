@@ -56,22 +56,23 @@ pub fn severity(percent: Option<u8>) -> Severity {
     }
 }
 
-/// Tray icon tooltip text. A part without a level (e.g. a bud that is not connected) is left out.
+/// Tray icon tooltip text, one line per earbud. A part without a level (e.g. a bud that is not connected) is left out,
+/// and so is the case: the flyout shows it.
 pub fn tooltip(battery: Option<&Battery>) -> String {
     let parts = match battery {
         None => return "Not connected".to_string(),
-        Some(Battery::Single { level, .. }) => vec![("Battery", *level)],
-        Some(Battery::Buds(b)) => vec![("L", b.left), ("R", b.right), ("Case", b.case)],
+        Some(Battery::Single { level, .. }) => vec![("", *level)],
+        Some(Battery::Buds(b)) => vec![("Left ", b.left), ("Right ", b.right)],
     };
     let known: Vec<String> = parts
         .into_iter()
-        .filter_map(|(name, level)| Some(format!("{name} {}%", level?)))
+        .filter_map(|(name, level)| Some(format!("{name}{}%", level?)))
         .collect();
     if known.is_empty() {
         // The levels have not arrived yet.
         "Connected".to_string()
     } else {
-        known.join(" · ")
+        known.join("\n")
     }
 }
 
@@ -177,7 +178,7 @@ mod tests {
             case: Some(60),
             ..Default::default()
         };
-        assert_eq!(tooltip(Some(&Battery::Buds(b))), "L 80% · R 80% · Case 60%");
+        assert_eq!(tooltip(Some(&Battery::Buds(b))), "Left 80%\nRight 80%");
     }
 
     #[test]
@@ -188,7 +189,7 @@ mod tests {
             case: None,
             ..Default::default()
         };
-        assert_eq!(tooltip(Some(&Battery::Buds(b))), "R 40%");
+        assert_eq!(tooltip(Some(&Battery::Buds(b))), "Right 40%");
     }
 
     #[test]
@@ -202,7 +203,7 @@ mod tests {
             level,
             charging: false,
         };
-        assert_eq!(tooltip(Some(&b(Some(80)))), "Battery 80%");
+        assert_eq!(tooltip(Some(&b(Some(80)))), "80%");
         assert_eq!(tooltip(Some(&b(None))), "Connected");
     }
 }

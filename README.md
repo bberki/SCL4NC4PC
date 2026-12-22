@@ -17,7 +17,8 @@ earbuds' protocol.
 - **Listening mode**: Noise Cancelling, Normal and Transparency in one segmented control.
 - **Volume**: drives the earbuds' own Windows audio endpoint, even when another device is the
   default output.
-- **Battery**: left, right and case levels in the footer and the tray tooltip, with charging state.
+- **Battery**: left, right and case levels in the footer, with charging state; the earbuds' levels in
+  the tray tooltip too.
 - **Low-battery notifications** at 20% and 0%.
 - **Two headsets**: with both paired, the app follows the one Windows has connected. The Q30 shows a
   single battery.
@@ -71,7 +72,7 @@ cargo build --manifest-path app/Cargo.toml --release
 ```
 
 The exe is at `app\target\release\liberty4nc-tray.exe`. Run it with `--demo` to see the flyout with
-sample data and no earbuds (`--light`, `--state <n>`, `--in-case` and `--q30` pick what it shows).
+sample data and no earbuds (`--light`, `--state <n>`, `--in-case`, `--charging` and `--q30` pick what it shows).
 Add `--no-default-features` to build without the Copilot key option.
 
 ```powershell

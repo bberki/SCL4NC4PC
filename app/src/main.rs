@@ -467,7 +467,8 @@ fn run_demo() -> anyhow::Result<()> {
         }
     });
     flyout.show();
-    // For screenshots: --light, --state N (Flyout state code), --in-case (left bud in the case).
+    // For screenshots: --light, --state N (Flyout state code), --in-case (left bud in the case),
+    // --charging (a charging bud and a low one).
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--light") {
         ui.set_dark(false);
@@ -479,6 +480,21 @@ fn run_demo() -> anyhow::Result<()> {
         .and_then(|i| args.get(i + 1))
     {
         ui.set_state(n.parse().unwrap_or(0));
+    }
+    if args.iter().any(|a| a == "--charging") {
+        let b = match battery {
+            Battery::Single { .. } => Battery::Single {
+                level: Some(100),
+                charging: true,
+            },
+            Battery::Buds(b) => Battery::Buds(Batteries {
+                left: Some(100),
+                right: Some(20),
+                left_charging: true,
+                ..b
+            }),
+        };
+        set_battery(&ui, &b);
     }
     if args.iter().any(|a| a == "--in-case") {
         ui.set_left_pct(-1);
